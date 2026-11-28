@@ -69,6 +69,22 @@ if (typeof window !== 'undefined') {
 // Wallet addresses come only from validated server configuration. Build the
 // DOM with text nodes so addresses and labels cannot become HTML instructions.
 let donationWalletsAvailable = false;
+// Public running totals. The server keeps three whole numbers and nothing
+// about who produced them; instances that do not publish them answer 404.
+fetch('/api/usage').then(response => response.ok ? response.json() : null).then(usage => {
+  if (!usage || !Number.isSafeInteger(usage.reviews) || !Number.isSafeInteger(usage.pageLoads)) return;
+  const number = new Intl.NumberFormat('en');
+  const since = new Date(`${usage.since}T00:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
+  const hero = document.getElementById('usage-hero');
+  const link = document.createElement('a'); link.href = '#privacy'; link.textContent = 'how we count without logs';
+  hero.replaceChildren(`${number.format(usage.reviews)} ${usage.reviews === 1 ? 'review' : 'reviews'} run here since ${since}. See `, link, '.');
+  hero.hidden = false;
+  document.getElementById('usage-reviews').textContent = number.format(usage.reviews);
+  document.getElementById('usage-mcp').textContent = number.format(usage.mcpReviews ?? 0);
+  document.getElementById('usage-loads').textContent = number.format(usage.pageLoads);
+  document.getElementById('usage-since').textContent = `Counting since ${since}. Each is a plain total: the service records no time, address, IP or input per event, so these numbers cannot be traced back to anyone.`;
+  document.getElementById('usage-figures').hidden = false;
+}).catch(() => {});
 fetch('/api/public-config').then(response => response.ok ? response.json() : null).then(config => {
   if (!config?.wallets?.length) return;
   donationWalletsAvailable = true;

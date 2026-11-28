@@ -249,6 +249,14 @@ footer:not(.lp).site-footer{max-width:none;margin:0;padding:38px clamp(20px,4vw,
 .raw-view .secondary-action{margin:8px 0 10px}
 .raw-json{margin:0;padding:14px;max-height:70vh;overflow:auto;border:1px solid var(--line);border-radius:8px;background:var(--panel);color:var(--on-panel);font:12px/1.55 ui-monospace,SFMono-Regular,Menlo,monospace;white-space:pre-wrap;overflow-wrap:anywhere}
 /* Printing: the report only, every section, dark ink on paper whatever the design. */
+/* Public running totals in the privacy section */
+.usage-figures{margin-top:28px;padding:20px 22px;border:1px solid var(--line);background:var(--surface-2);color:var(--ink)}
+.usage-figures h3{margin:0 0 12px}
+.usage-figures dl{display:flex;flex-wrap:wrap;gap:16px 40px;margin:0}
+.usage-figures dt{color:var(--muted);font-size:.9rem}
+.usage-figures dd{margin:4px 0 0;font-size:2rem;font-variant-numeric:tabular-nums;color:var(--ink)}
+.usage-figures p{margin:14px 0 0;color:var(--muted);max-width:48rem}
+
 @media print{
   :root{--ink:#111!important;--muted:#444!important;--paper:#fff!important;--white:#fff!important;--surface-2:#f3f5f7!important;--line:#999!important;--blue:#0b4f73!important;--blue-dark:#0b4f73!important;--btn:#0b4f73!important;--on-accent:#fff!important;--panel:#f3f5f7!important;--on-panel:#111!important;--red:#8a1c2b!important;--red-bg:#fbecec!important;--amber:#6f4500!important;--amber-bg:#fdf3dc!important;--green:#125843!important;--green-bg:#e6f5ef!important}
   body{background:#fff!important}body::after{display:none!important}

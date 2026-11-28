@@ -1,12 +1,14 @@
 import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
+import { dirname, join } from 'node:path';
 import { resolve } from './resolve.mjs';
 import { parseInput } from './inputs.mjs';
 import { isBuilderExport } from './builder.mjs';
 import { localCredentials } from './tenderly-storage.mjs';
 import { publicQuota } from './public-quota.mjs';
 import { communityQuota } from './community-quota.mjs';
+import { usageCounter } from './usage-counter.mjs';
 import { communityMcpHandler } from './community-mcp.mjs';
 import { isIP } from 'node:net';
 import { validateInspectionRequest } from './input-boundary.mjs';
@@ -97,7 +99,7 @@ function errorPage(incidentId) {
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Page unavailable · Safe Tx Lens</title><link rel="stylesheet" href="/web/style.css"></head><body><header class="masthead"><div class="brand"><span class="mark" aria-hidden="true">◎</span><span>Safe Tx Lens</span></div></header><main class="error-page"><p class="kicker">We are sorry</p><h1>Something went wrong.</h1><p>We could not open this page. We recorded the issue so we can improve the service. Your transaction data was not included in this notice.</p><p class="meta">Reference: <code>${incidentId}</code></p><a href="/">Open the inspector</a></main></body></html>`;
 }
 
-export async function serve({ port = 4173, rpcUrl, publicMode = false, communityMode = false, publicOrigin, quotaFile = '/data/public-quota.json', dailyLimit = 5, communityQuotaFile = '/data/community-quota.json', communityDailyUnits = 600, communityMonthlyUnits = 10000, communityClientDailyRequests = 20, communitySimulationClientDaily = 3, communitySimulationMonthly = 100, credentialReader = localCredentials, inspectionResolver = resolve, incidentReporter = event => console.error(JSON.stringify(event)) } = {}) {
+export async function serve({ port = 4173, rpcUrl, publicMode = false, communityMode = false, publicOrigin, quotaFile = '/data/public-quota.json', dailyLimit = 5, communityQuotaFile = '/data/community-quota.json', communityDailyUnits = 600, communityMonthlyUnits = 10000, communityClientDailyRequests = 20, communitySimulationClientDaily = 3, communitySimulationMonthly = 100, usageFile, credentialReader = localCredentials, inspectionResolver = resolve, incidentReporter = event => console.error(JSON.stringify(event)) } = {}) {
   if (!Number.isInteger(port) || port < 0 || port > 65535) throw new Error('Invalid port');
   if (publicMode && communityMode) throw new Error('Choose public demo or community mode');
   const publicFacing = publicMode || communityMode;
@@ -116,6 +118,8 @@ export async function serve({ port = 4173, rpcUrl, publicMode = false, community
   }
   const quota = publicMode ? publicQuota({ file: quotaFile, dailyLimit }) : null;
   const community = communityMode ? communityQuota({ file: communityQuotaFile, dailyUnits: communityDailyUnits, monthlyUnits: communityMonthlyUnits, clientDailyRequests: communityClientDailyRequests, simulationClientDaily: communitySimulationClientDaily, simulationMonthly: communitySimulationMonthly }) : null;
+  // Public running totals live next to the quota file on the data volume.
+  const usage = communityMode ? usageCounter({ file: usageFile ?? join(dirname(communityQuotaFile), 'usage-counters.json') }) : null;
   const mcp = communityMode ? communityMcpHandler({ inspectionResolver, redactResult: redactPrivateSimulationUrl }) : null;
   // The report deliberately excludes URL, IP, hash, calldata and credentials.
   // A reference ID lets the operator correlate a user's report with this log.
@@ -141,6 +145,7 @@ export async function serve({ port = 4173, rpcUrl, publicMode = false, community
     if (req.method === 'GET' && req.url === '/healthz') return reply(res, 200, { ok: true });
     if (req.method === 'GET' && req.url === '/favicon.ico') return reply(res, 204, '');
     if (req.method === 'GET' && req.url === '/api/public-config') return reply(res, 200, supportConfig);
+    if (req.method === 'GET' && req.url === '/api/usage') return usage?.available ? reply(res, 200, usage.snapshot(), 'application/json', { 'Cache-Control': 'no-store' }) : reply(res, 404, { error: 'Usage totals are not published by this instance', code: 'USAGE_UNAVAILABLE' });
     if (req.method === 'GET' && req.url === '/manifest.webmanifest') return reply(res, 200, await readFile(fileURLToPath(new URL('../web/manifest.webmanifest', import.meta.url)), 'utf8'), 'application/manifest+json');
     if (req.method === 'GET' && req.url === '/sw.js') return reply(res, 200, await readFile(fileURLToPath(new URL('../web/sw.js', import.meta.url)), 'utf8'), 'text/javascript', { 'Service-Worker-Allowed': '/' });
     if (req.method === 'GET' && req.url === '/web/offline.html') return reply(res, 200, await readFile(fileURLToPath(new URL('../web/offline.html', import.meta.url)), 'utf8'), 'text/html');
@@ -151,7 +156,7 @@ export async function serve({ port = 4173, rpcUrl, publicMode = false, community
     if (req.method === 'GET' && req.url === '/api/network-examples') return reply(res, 200, await readFile(fileURLToPath(new URL('../web/network-examples.json', import.meta.url)), 'utf8'), 'application/json');
     // Query strings identify a UI deep link, not a different route. Keep the
     // root page available for /?hash=... and even an empty trailing ?.
-    if (req.method === 'GET' && new URL(req.url ?? '/', 'http://localhost').pathname === '/') return reply(res, 200, html, 'text/html');
+    if (req.method === 'GET' && new URL(req.url ?? '/', 'http://localhost').pathname === '/') { usage?.count('pageLoads'); return reply(res, 200, html, 'text/html'); }
     if (req.method === 'GET' && req.url === '/web/app.js') return reply(res, 200, await readFile(fileURLToPath(new URL('../web/app.js', import.meta.url)), 'utf8'), 'text/javascript');
     if (req.method === 'GET' && req.url === '/web/vendor/cytoscape.min.js') return reply(res, 200, await readFile(fileURLToPath(new URL('../node_modules/cytoscape/dist/cytoscape.min.js', import.meta.url)), 'utf8'), 'text/javascript');
     // Skins, the design switch, the decorative 3D heroes and bundled fonts.
@@ -200,6 +205,7 @@ export async function serve({ port = 4173, rpcUrl, publicMode = false, community
           if (!ticket.allowed) return denied(res, ticket);
           try {
             const result = await inspectionResolver(payload.input, payload.network ?? 'auto', { simulate: payload.simulate === true, fetchState: payload.simulate === true, verifyTargets, decodeCandidates: payload.decodeCandidates === true, limit: 5, scope: payload.scope ?? 'pending', safeAddress: payload.safeAddress, safeHash: payload.safeHash });
+            usage?.count('reviews');
             return reply(res, 200, redactPrivateSimulationUrl(result));
           } finally { community.release(); }
         }
@@ -248,6 +254,8 @@ export async function serve({ port = 4173, rpcUrl, publicMode = false, community
           if (req.headers['mcp-protocol-version']) headers.set('mcp-protocol-version', req.headers['mcp-protocol-version']);
           const result = await mcp.fetch(new Request(`${publicOrigin}/mcp`, { method: 'POST', headers, body }));
           const responseBody = await result.text();
+          // A tool error still answers HTTP 200; count only completed reviews.
+          if (toolCall && result.ok && !/"isError":true|"error":\{/.test(responseBody)) usage?.count('mcpReviews');
           return reply(res, result.status, responseBody, result.headers.get('content-type')?.split(';')[0] ?? 'application/json');
         } finally { if (toolCall) community.release(); }
       } catch (error) { return inspectionFailure(res, error, recordIncident); }
@@ -265,6 +273,9 @@ export async function serve({ port = 4173, rpcUrl, publicMode = false, community
         : reply(res, 500, { error: 'Sorry, something went wrong. We recorded the issue to improve the service.', code: 'SERVICE_ERROR', incidentId });
     });
   });
+  server.on('close', () => usage?.close());
+  // Lets the CLI write pending totals before the container stops.
+  server.flushUsage = () => usage?.flush();
   server.requestTimeout = 15000;
   server.headersTimeout = 10000;
   const host = publicFacing ? '0.0.0.0' : '127.0.0.1';
