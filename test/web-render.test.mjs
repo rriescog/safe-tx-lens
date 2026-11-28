@@ -1155,3 +1155,33 @@ test('rendered reports carry no inline styles, which the CSP would block', async
   const source = await readFile(pathResolve('web/app.js'), 'utf8');
   assert.doesNotMatch(source, / style="/);
 });
+
+test('every mark that is not green comes with a plain explanation and a next step', () => {
+  const page = ui();
+  const help = page.evaluate(`statusHelpHtml('<span class="pill pass">pass</span><span class="pill high">high</span><span class="pill critical">critical</span><span class="pill unavailable">unavailable</span>')`);
+  assert.match(help, /Why this step is not all green/);
+  assert.match(help, /Critical impact[\s\S]*What to do:/);
+  assert.ok(help.indexOf('pill critical') < help.indexOf('pill high'), 'most serious mark first');
+  assert.match(help, /missing evidence, not a bad result/);
+  assert.doesNotMatch(help, /pill pass/);
+  assert.equal(page.evaluate(`statusHelpHtml('<span class="pill pass">pass</span>')`), '');
+  assert.equal(page.evaluate(`stepState(['high','unavailable'])`), 'attention');
+  assert.equal(page.evaluate(`stepState(['unavailable'])`), 'incomplete');
+  assert.equal(page.evaluate(`stepState(['mismatch','high'])`), 'fail');
+  assert.equal(page.evaluate(`stepState(['medium','info'])`), 'ok');
+  assert.match(page.evaluate(`section('2 · What this transaction can do', '<span class="pill delegatecall">DELEGATECALL</span>')`), /<h3>[^<]*<\/h3><div class="status-help">[\s\S]*target&#39;s code runs as if it were the Safe/);
+});
+
+test('print keeps the report and the elements that contain it, and the new footer escapes old footer rules', async () => {
+  const css = await readFile(new URL('../web/style.css', import.meta.url), 'utf8');
+  const print = css.slice(css.indexOf('@media print'));
+  assert.match(print, /body \*:not\(:has\(#report\)\):not\(#report\):not\(#report \*\)/);
+  assert.match(print, /body :has\(#report\)\{display:block!important/);
+  assert.doesNotMatch(css, /(^|[}\s,])footer\{/);
+  assert.doesNotMatch(css, /(^|[}\s,])footer nav\{/);
+  for (const skin of ['retro', 'modern']) {
+    const skinCss = await readFile(new URL(`../web/skins/${skin}.css`, import.meta.url), 'utf8');
+    assert.match(skinCss, /:where\(\.lp\) p\{margin:0\}/, `${skin}: element reset must not outrank component classes`);
+    assert.doesNotMatch(skinCss, /(^|\})\.lp p\{/);
+  }
+});

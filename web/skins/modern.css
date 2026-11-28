@@ -13,9 +13,9 @@
 *{box-sizing:border-box}
 html{scroll-behavior:smooth;scroll-padding-top:16px}
 body{background:var(--bg);color:var(--fg);font:400 16px/1.6 var(--font-body);-webkit-font-smoothing:antialiased}
-.lp h1,.lp h2,.lp h3{font-family:var(--font-display);line-height:1.08;margin:0;text-wrap:balance;letter-spacing:-.02em}
+:where(.lp) :is(h1,h2,h3){font-family:var(--font-display);line-height:1.08;margin:0;text-wrap:balance;letter-spacing:-.02em}
 h1,h2,h3,h4{font-family:var(--font-display)}
-.lp p{margin:0}
+:where(.lp) p{margin:0}
 .lp-wrap{max-width:1180px;margin:0 auto;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
 :focus-visible{outline:3px solid var(--accent);outline-offset:3px;border-radius:4px}
 .lp-hero :focus-visible{outline-color:var(--hero-accent)}
