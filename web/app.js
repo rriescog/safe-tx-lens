@@ -316,9 +316,45 @@ function callHtml(call) {
   const children = call.children?.length ? `<div class="call-children">${call.children.map(callHtml).join('')}</div>` : '';
   return `<div class="call"><div class="call-title">${esc(title)} ${call.operation === 1 ? pill('DELEGATECALL') : ''} ${call.stage === 'schedule' ? pill('scheduled') : ''}</div><div class="call-detail mono">${call.via ? `${esc(call.via)} · ` : ''}To ${esc(call.to)} · ${esc(call.value)} wei</div>${decodeEvidence(call)}${args}${call.decodeError ? `<p class="notice danger">Decode error: ${esc(call.decodeError)}</p>` : ''}${children}<details><summary>Raw calldata</summary><div class="raw">${esc(call.data)}</div></details></div>`;
 }
+// Every mark that is not green gets a plain explanation and a next step, so
+// a reader never has to guess whether a label means "danger", "be careful" or
+// "we could not check". kind: fail = a check failed; attention = the
+// transaction is powerful, read it carefully; incomplete = evidence missing.
+const STATUS_HELP = {
+  fail: ['fail', 'A check failed.', 'Do not sign until you understand the reason given in this step.'],
+  mismatch: ['fail', 'Two things that must be identical are different, for example the hash you were given and the hash calculated from the fields.', 'Do not sign. Find out which side changed before going on.'],
+  block: ['fail', 'This pattern is blocked by the review rules.', 'Do not sign unless an independent reviewer explains why it is expected.'],
+  critical: ['attention', 'Critical impact: this call can take control of the Safe or all of its funds, for example by changing owners, the threshold, modules, or by running other code with the Safe\'s authority. Legitimate admin batches do this too, so it is not proof of an attack.', 'Confirm with the proposer that you expected exactly this target, function and arguments.'],
+  delegatecall: ['attention', 'DELEGATECALL: the target\'s code runs as if it were the Safe itself, with full access to its funds and settings. Normal for known libraries such as Safe MultiSend.', 'Check that the target is the library you expect; the Contracts step shows whether its code is verified.'],
+  high: ['attention', 'High impact: it moves funds, grants spending approvals or changes permissions.', 'Check every amount, recipient and spender against what you agreed to sign.'],
+  warning: ['attention', 'A pattern worth a second look. The line next to it says what was found. It does not mean the transaction is malicious.', 'Read that line and make sure it matches the purpose of the transaction.'],
+  review: ['attention', 'This needs a human decision; the tool cannot judge it alone.', 'Read the detail and decide whether it is expected.'],
+  no_code: ['attention', 'There is no contract code at this address. Calling it with data does nothing, which is often a typo or the wrong network.', 'Check the address and network.'],
+  unverified: ['incomplete', 'No source offered verified code for this address, so its behaviour cannot be read from source.', 'Treat the call as a black box unless you already trust this address. You can check it on a block explorer.'],
+  unavailable: ['incomplete', 'A source could not answer: a usage limit, an outage or a service not set up here. This is missing evidence, not a bad result.', 'Retry later, or check this part yourself.'],
+  partial: ['incomplete', 'Only part of the evidence could be checked; the detail line says which part is missing.', 'Check the missing part yourself before relying on this step.'],
+  not_requested: ['incomplete', 'This check was not run for this request.', 'Run it from the button in this step if you need it.'],
+  explorer_abi: ['incomplete', 'The call was decoded with an interface published by a block explorer, but the code itself was not matched to verified source.', 'The decoding is probably right; for full certainty compare the code on the explorer.'],
+  verified_current: ['incomplete', 'The source matches the code deployed now, but it could not be matched at the exact block reviewed.', 'Usually fine. If the contract is upgradeable, confirm it was not changed recently.'],
+};
+const STATUS_CAPTION = { ok: 'Checked', fail: 'Failed', attention: 'Read carefully', incomplete: 'Not fully checked', info: 'To read' };
+function statusesIn(html) {
+  return [...new Set([...String(html).matchAll(/class="pill ([a-z_]+)"/g)].map(match => match[1]))].filter(status => Object.hasOwn(STATUS_HELP, status));
+}
+function stepState(statuses) {
+  for (const kind of ['fail', 'attention', 'incomplete']) if (statuses.some(status => STATUS_HELP[status]?.[0] === kind)) return kind;
+  return 'ok';
+}
+function statusHelpHtml(body) {
+  const statuses = statusesIn(body);
+  if (!statuses.length) return '';
+  const rank = Object.keys(STATUS_HELP);
+  statuses.sort((a, b) => rank.indexOf(a) - rank.indexOf(b));
+  return `<div class="status-help"><p class="status-help-title">Why this step is not all green</p><dl>${statuses.map(status => { const [, meaning, todo] = STATUS_HELP[status]; return `<div><dt>${pill(status)}</dt><dd>${esc(meaning)}<br><strong>What to do:</strong> ${esc(todo)}</dd></div>`; }).join('')}</dl></div>`;
+}
 function section(title, body) {
   const id = title.startsWith('1 ·') ? 'evidence-checks' : title.startsWith('2 ·') ? 'call-path' : title.startsWith('4 ·') ? 'target-code' : title.startsWith('5 ·') ? 'simulation-results' : '';
-  return `<section class="report-section"${id ? ` id="${id}"` : ''}><h3>${esc(title)}</h3>${body}</section>`;
+  return `<section class="report-section"${id ? ` id="${id}"` : ''}><h3>${esc(title)}</h3>${statusHelpHtml(body)}${body}</section>`;
 }
 function approvedHashHtml(approval, network) {
   if (!approval) return '';
@@ -714,30 +750,43 @@ function setupReportViews(result) {
   if (!sections.length) return;
   const bar = report.querySelector('.view-bar');
   const note = bar.querySelector('.view-note');
-  const attention = section => section.querySelector('.pill.fail,.pill.mismatch,.pill.critical') ? 'fail' : section.querySelector('.pill.warning,.pill.high,.pill.unverified,.pill.unavailable,.pill.partial,.pill.verified_current') ? 'warn' : 'ok';
   const steps = document.createElement('ol');
   steps.className = 'guided-steps';
   const whys = [];
   sections.forEach((section, index) => {
     const heading = section.querySelector('h3');
     const step = guidedStepFor(heading?.textContent ?? `Step ${index + 1}`);
-    const state = attention(section);
+    // The help box repeats each mark, so read marks from the body only.
+    const help = section.querySelector('.status-help');
+    const body = [...section.children].filter(child => child !== help && child !== heading).map(child => child.outerHTML).join('');
+    const informational = ['Facts', 'Limits'].includes(step.label);
+    const state = informational ? 'info' : stepState(statusesIn(body));
     const item = document.createElement('li');
     const button = document.createElement('button');
     button.type = 'button';
     button.dataset.step = String(index);
     const dot = document.createElement('span');
     dot.className = `step-dot step-${state}`;
-    dot.textContent = state === 'ok' ? String(index + 1) : '!';
+    dot.setAttribute('aria-hidden', 'true');
+    dot.textContent = { ok: '✓', fail: '✕', attention: '!', incomplete: '?', info: String(index + 1) }[state];
+    const text = document.createElement('span');
+    text.className = 'step-text';
     const label = document.createElement('span');
     label.textContent = step.label;
-    if (state !== 'ok') button.title = state === 'fail' ? 'This step has a failed check' : 'This step has something to review';
-    button.append(dot, label);
+    const caption = document.createElement('small');
+    caption.textContent = STATUS_CAPTION[state];
+    text.append(label, caption);
+    button.setAttribute('aria-label', `${step.label}: ${STATUS_CAPTION[state]}`);
+    button.append(dot, text);
     item.append(button);
     steps.append(item);
     if (step.why && heading) { const why = document.createElement('p'); why.className = 'guided-why'; why.textContent = step.why; heading.insertAdjacentElement('afterend', why); whys.push(why); }
   });
   bar.insertAdjacentElement('afterend', steps);
+  const legend = document.createElement('p');
+  legend.className = 'guided-legend';
+  legend.textContent = '✓ Checked   ! Read carefully: powerful but not necessarily wrong   ? Not fully checked: evidence missing   ✕ Failed: do not sign yet';
+  steps.insertAdjacentElement('afterend', legend);
   const pager = document.createElement('div');
   pager.className = 'guided-pager';
   const back = document.createElement('button'); back.type = 'button'; back.className = 'secondary-action'; back.textContent = 'Back';
@@ -754,7 +803,7 @@ function setupReportViews(result) {
   const apply = () => {
     sections.forEach((section, index) => { section.hidden = view === 'raw' || (view === 'guided' && index !== step); });
     whys.forEach(why => { why.hidden = view !== 'guided'; });
-    steps.hidden = pager.hidden = view !== 'guided';
+    steps.hidden = pager.hidden = legend.hidden = view !== 'guided';
     raw.hidden = view !== 'raw';
     if (view === 'raw' && !raw.firstChild) {
       const copy = document.createElement('button'); copy.type = 'button'; copy.className = 'secondary-action'; copy.textContent = 'Copy JSON';
