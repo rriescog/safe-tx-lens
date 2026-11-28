@@ -49,6 +49,7 @@
           <p class="lp-lead">Safe Tx Lens recalculates the hash, decodes the calls and checks the contract code behind any Safe multisig transaction. Start with a Safe hash, execution hash, address, URL, or JSON.</p>
           <div class="lp-cta-row lp-intro-actions"><a class="lp-btn lp-btn-primary lp-start-review" href="#inspect-form">Start a review</a><button class="lp-btn lp-btn-ghost" id="try-example" type="button">Try a real example</button></div>
           <p class="lp-hero-note"><strong>Read-only by design.</strong> No wallet connection, private key, or signature. A simulation does not prove safety. Independent project; not affiliated with Safe or the Safe Ecosystem Foundation.</p>
+          <p class="lp-hero-note lp-usage-note" id="usage-hero" hidden></p>
         </div>
         <div class="lp-stage lp-only-retro" id="stage-retro">
           <canvas id="hero-retro" role="img" aria-label="A 3D retro computer. Its screen loads a Safe transaction, lists the decoded calls and ends with: review before signing."></canvas>
@@ -166,7 +167,16 @@ npm ci &amp;&amp; npm start
     <div class="lp-ledger lp-ledger3">
       <div><h3>Never stored</h3><ul><li>The hashes, addresses, links or JSON you inspect</li><li>Reports, which are built for your browser only</li><li>Cookies, accounts or per-request logs</li></ul></div>
       <div><h3>Held in memory until the UTC day ends</h3><ul><li>A salted hash of your IP address, used only to apply the daily request limit</li><li>It is never written to disk and is gone when the service restarts</li></ul></div>
-      <div><h3>Written to disk</h3><ul><li>Total usage counters for the day and the month, with nothing that identifies a visitor</li></ul></div>
+      <div><h3>Written to disk</h3><ul><li>Total usage counters for the day and the month, used to enforce the limits</li><li>Three running totals shown below: reviews, reviews through MCP and page loads</li><li>Nothing that identifies a visitor or what they reviewed</li></ul></div>
+    </div>
+    <div class="usage-figures" id="usage-figures" hidden>
+      <h3>Counted so far</h3>
+      <dl>
+        <div><dt>Reviews run</dt><dd id="usage-reviews"></dd></div>
+        <div><dt>Of those, through MCP</dt><dd id="usage-mcp"></dd></div>
+        <div><dt>Page loads</dt><dd id="usage-loads"></dd></div>
+      </dl>
+      <p id="usage-since"></p>
     </div>
     <p class="lp-verify">Error reports contain a random reference, a time, a category and a status code; no input, address or IP. You can read all of it in <a href="https://github.com/rriescog/safe-tx-lens" target="_blank" rel="noopener noreferrer">the source code</a>, or run your own copy.</p>
   </div>
