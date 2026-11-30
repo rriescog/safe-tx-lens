@@ -821,8 +821,18 @@ function setupReportViews(result) {
   };
   bar.querySelectorAll('[data-view]').forEach(button => button.addEventListener('click', () => { view = button.dataset.view; try { localStorage.setItem('reportView', view); } catch {} note.textContent = ''; apply(); }));
   steps.querySelectorAll('[data-step]').forEach(button => button.addEventListener('click', () => { step = Number(button.dataset.step); apply(); }));
-  back.addEventListener('click', () => { step = Math.max(0, step - 1); apply(); steps.scrollIntoView({ block: 'nearest' }); });
-  next.addEventListener('click', () => { step = Math.min(sections.length - 1, step + 1); apply(); steps.scrollIntoView({ block: 'nearest' }); });
+  // Back and Next sit under the step, so after a press the new step starts
+  // above the screen. Bring its heading to the top and move focus there.
+  const showStepStart = () => {
+    const section = sections[step];
+    const heading = section?.querySelector('h3') ?? section;
+    if (!heading) return;
+    heading.tabIndex = -1;
+    section.scrollIntoView({ block: 'start', behavior: 'instant' });
+    heading.focus({ preventScroll: true });
+  };
+  back.addEventListener('click', () => { step = Math.max(0, step - 1); apply(); showStepStart(); });
+  next.addEventListener('click', () => { step = Math.min(sections.length - 1, step + 1); apply(); showStepStart(); });
   // A link inside the report may point at a section the guided view hides.
   report.querySelectorAll('a[href^="#"]').forEach(link => link.addEventListener('click', () => {
     const target = report.querySelector(link.getAttribute('href'));

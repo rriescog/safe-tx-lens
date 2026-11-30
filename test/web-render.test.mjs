@@ -1196,3 +1196,20 @@ test('on wide screens the header links take their own row so the header fits the
     assert.match(css, /@media \(max-width:1240px\)\{\.lp-nav ul,/, `${skin}: narrower screens still use the menu`);
   }
 });
+
+test('Back and Next bring the start of the new step into view', async () => {
+  const { readFile } = await import('node:fs/promises');
+  const source = await readFile(new URL('../web/app.js', import.meta.url), 'utf8');
+  assert.match(source, /section\.scrollIntoView\(\{ block: 'start', behavior: 'instant' \}\)/);
+  assert.match(source, /next\.addEventListener\('click', \(\) => \{[^\n]*apply\(\); showStepStart\(\); \}\)/);
+  assert.match(source, /back\.addEventListener\('click', \(\) => \{[^\n]*apply\(\); showStepStart\(\); \}\)/);
+  assert.doesNotMatch(source, /steps\.scrollIntoView\(\{ block: 'nearest' \}\)/);
+});
+
+test('Back and Next stay on screen while reading a long step', async () => {
+  const { readFile } = await import('node:fs/promises');
+  const css = await readFile(new URL('../web/style.css', import.meta.url), 'utf8');
+  assert.match(css, /\.guided-pager\{position:sticky;bottom:0/);
+  // A scrolling ancestor would stop the pager from sticking to the screen.
+  assert.match(css, /\.results\{min-height:460px;overflow:hidden;overflow:clip\}/);
+});
