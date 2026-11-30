@@ -1185,3 +1185,14 @@ test('print keeps the report and the elements that contain it, and the new foote
     assert.doesNotMatch(skinCss, /(^|\})\.lp p\{/);
   }
 });
+
+test('on wide screens the header links take their own row so the header fits the page', async () => {
+  const { readFile } = await import('node:fs/promises');
+  for (const skin of ['retro', 'modern']) {
+    const css = await readFile(new URL(`../web/skins/${skin}.css`, import.meta.url), 'utf8');
+    const wide = /@media \(min-width:1241px\)\{([^\n]+)\}\n/.exec(css)?.[1] ?? '';
+    assert.match(wide, /\.lp-nav\{flex-wrap:wrap/, `${skin}: header may wrap`);
+    assert.match(wide, /\.lp-primary-nav\{order:5;flex-basis:100%/, `${skin}: links on their own row`);
+    assert.match(css, /@media \(max-width:1240px\)\{\.lp-nav ul,/, `${skin}: narrower screens still use the menu`);
+  }
+});
