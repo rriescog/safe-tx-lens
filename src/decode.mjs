@@ -32,6 +32,16 @@ const IFACE = new Interface([
   'function reinitializeValidatorState(uint256 expectedIncrease)',
   'function cleanMapToken(address rootToken,address childToken)',
   'function multiSend(bytes transactions)',
+  // Batching entry points. Their inner calls are the real actions, so they
+  // are unpacked into child calls instead of being shown as opaque bytes.
+  // Forwarder: the called contract passes `data` on to `target`.
+  'function execute(address target,bytes data)',
+  'function multicall(bytes[] data)',
+  'function multicall(uint256 deadline,bytes[] data)',
+  'function aggregate((address target,bytes callData)[] calls)',
+  'function tryAggregate(bool requireSuccess,(address target,bytes callData)[] calls)',
+  'function aggregate3((address target,bool allowFailure,bytes callData)[] calls)',
+  'function aggregate3Value((address target,bool allowFailure,uint256 value,bytes callData)[] calls)',
 ]);
 
 // Bound recursive decoding so hostile or malformed nested calldata cannot
@@ -83,10 +93,25 @@ export function decodeCall(tx, depth = 0, budget = { count: 0 }) {
       result.args = parsed.fragment.inputs.map((input, index) => ({ name: input.name, value: clean(parsed.args[index]) }));
       if (parsed.name === 'multiSend') {
         result.children = unpackMultiSend(parsed.args[0]).map(child => decodeCall({ ...child, stage: result.stage, via: 'batch call' }, depth + 1, budget));
+      } else if (parsed.name === 'multicall') {
+        // multicall(bytes[]) runs each entry on the called contract itself
+        // (it delegatecalls its own code), so every inner call has the same
+        // target and is decoded against that target's ABI.
+        const datas = parsed.args[parsed.args.length - 1];
+        if (datas.length > 100) throw new Error('multicall has over 100 calls');
+        result.children = datas.map(data => decodeCall({ to: result.to, value: '0', data, operation: 0, stage: result.stage, via: 'multicall on the same contract' }, depth + 1, budget));
+      } else if (['aggregate', 'tryAggregate', 'aggregate3', 'aggregate3Value'].includes(parsed.name)) {
+        // Multicall3-style batches name a target per entry.
+        const calls = parsed.args[parsed.args.length - 1];
+        if (calls.length > 100) throw new Error(`${parsed.name} has over 100 calls`);
+        result.children = calls.map(entry => decodeCall({ to: entry.target, value: String(parsed.name === 'aggregate3Value' ? entry.value : 0), data: entry.callData, operation: 0, stage: result.stage, via: parsed.name }, depth + 1, budget));
       } else if (['scheduleBatch', 'executeBatch'].includes(parsed.name)) {
         const [targets, values, datas] = parsed.args;
         if (targets.length !== values.length || targets.length !== datas.length || targets.length > 100) throw new Error('Invalid timelock batch lengths');
         result.children = targets.map((to, index) => decodeCall({ to, value: String(values[index]), data: datas[index], operation: 0, stage: parsed.name === 'scheduleBatch' ? 'schedule' : result.stage, via: parsed.name }, depth + 1, budget));
+      } else if (parsed.name === 'execute' && parsed.fragment.inputs.length === 2) {
+        const [target, data] = parsed.args;
+        if (data !== '0x') result.children = [decodeCall({ to: target, value: '0', data, operation: 0, stage: result.stage, via: 'execute (forwarded by the called contract)' }, depth + 1, budget)];
       } else if (['schedule', 'execute', 'update', 'upgradeToAndCall', 'upgradeAndCall'].includes(parsed.name)) {
         const isUpgrade = ['upgradeToAndCall', 'upgradeAndCall'].includes(parsed.name);
         // upgradeToAndCall is called on the proxy; ProxyAdmin.upgradeAndCall

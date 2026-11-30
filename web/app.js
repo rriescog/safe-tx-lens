@@ -268,7 +268,7 @@ function pill(value) { return `<span class="pill ${esc(String(value).toLowerCase
 function short(value) { const s = String(value ?? ''); return s.length > 48 ? `${s.slice(0, 24)}…${s.slice(-12)}` : s; }
 function field(label, value) { return `<div class="field"><span>${esc(label)}</span><strong>${esc(value)}</strong></div>`; }
 function argValue(arg, call) {
-  if (Array.isArray(arg.value) && arg.name === 'datas') return `${arg.value.length} payloads · ${call.children?.length ? 'decoded below' : 'inspect raw calldata'}`;
+  if (Array.isArray(arg.value) && (arg.name === 'datas' || (call.children?.length && arg.value.length && arg.value.every(item => typeof item === 'string' && item.startsWith('0x'))))) return `${arg.value.length} payloads · ${call.children?.length ? 'decoded below' : 'inspect raw calldata'}`;
   if (typeof arg.value === 'string' && /^0x[0-9a-fA-F]+$/.test(arg.value) && arg.value.length > 66) {
     const bytes = (arg.value.length - 2) / 2;
     return `${bytes} bytes${call.children?.length ? ' · decoded below' : ' · inspect raw calldata'}`;
@@ -354,7 +354,9 @@ function statusHelpHtml(body) {
 }
 function section(title, body) {
   const id = title.startsWith('1 ·') ? 'evidence-checks' : title.startsWith('2 ·') ? 'call-path' : title.startsWith('4 ·') ? 'target-code' : title.startsWith('5 ·') ? 'simulation-results' : '';
-  return `<section class="report-section"${id ? ` id="${id}"` : ''}><h3>${esc(title)}</h3>${statusHelpHtml(body)}${body}</section>`;
+  // The opening step leads with the score and the actions; the legend for its marks comes last.
+  const help = statusHelpHtml(body);
+  return `<section class="report-section"${id ? ` id="${id}"` : ''}><h3>${esc(title)}</h3>${title.startsWith('Start here') ? `${body}${help}` : `${help}${body}`}</section>`;
 }
 function approvedHashHtml(approval, network) {
   if (!approval) return '';
@@ -642,6 +644,27 @@ function lifecycleBadge(state) {
 }
 // app.safe.global uses EIP-3770 short names, which differ from internal keys for some chains.
 const SAFE_UI_PREFIX = Object.freeze({ pol: 'matic', xlayer: 'okb' });
+// The first thing a signer needs: how serious this is, what it does and what
+// to check. The numbered steps after it hold the evidence for each line.
+function startHereHtml(r, bytecodeStatus) {
+  const groups = new Map();
+  for (const action of r.risk.actionRatings) {
+    const key = `${action.method ?? action.label}|${action.to}|${action.level}`;
+    const group = groups.get(key) ?? groups.set(key, { ...action, count: 0 }).get(key);
+    group.count++;
+  }
+  const actions = [...groups.values()].sort((first, second) => second.score - first.score).map(group => `<div class="planned-action">${pill(group.level)}<div><strong>${group.count > 1 ? `${group.count} × ${esc(group.method ?? group.label)}` : esc(group.label)}</strong><p>On <span class="mono">${esc(group.to)}</span>. ${esc(group.reason)}</p></div></div>`).join('');
+  const seen = new Set();
+  const todo = [];
+  const add = (status, text, step) => { if (text && !seen.has(text)) { seen.add(text); todo.push(`<div class="item">${pill(status)}<div class="item-content"><p>${esc(text)}${step ? ` <span class="meta">Evidence in step ${esc(step)}.</span>` : ''}</p></div></div>`); } };
+  for (const check of r.checks) if (!['pass', 'ok', 'verified', 'info'].includes(String(check.status).toLowerCase())) add(check.status, `${check.name}: ${check.detail}`, '1');
+  for (const reason of r.risk.reasons.filter(item => !/^(Called|Scheduled):/.test(item.message))) add(reason.level, reason.message, '2');
+  for (const finding of r.findings) if (['warning', 'critical', 'high'].includes(finding.severity)) add(finding.severity, finding.message, '2');
+  if (bytecodeStatus.tone !== 'pass') add(bytecodeStatus.tone, `${bytecodeStatus.label}${bytecodeStatus.detail ? `. ${bytecodeStatus.detail}` : ''}`, '4');
+  const checklist = todo.length ? todo.join('') : '<p class="meta">Nothing was flagged. That is not proof of safety.</p>';
+  const calls = r.risk.actionRatings.length;
+  return `${confidenceHtml(r.confidence)}<div class="risk-summary"><div>${pill(r.risk.level)}<strong>${esc(r.risk.reviewPriority)} review priority</strong><span>${esc(r.risk.impactLevel)} potential impact</span></div>${priorityExplanation(r.risk)}<p>Priority reflects the possible impact of the decoded calls. It does not say the transaction is malicious or prove what will happen onchain.</p></div><h4 class="start-heading">What this transaction does${calls > 1 ? ` · ${calls} calls` : ''}</h4>${actions || '<p class="meta">No decoded action available.</p>'}<h4 class="start-heading">Check before you sign</h4>${checklist}<div class="item"><span class="pill info">Always</span><div class="item-content"><p>Compare the Safe hash shown above with the hash on your signing device. They must be identical.</p></div></div>`;
+}
 function reportHtml(r, retryNote = '') {
   const tx = r.transaction;
   const exampleContext = r.network === 'eth' && r.hash?.toLowerCase() === featuredExampleHash
@@ -658,8 +681,7 @@ function reportHtml(r, retryNote = '') {
   const flow = `<p class="flow-guide">Each call shows decoded calldata, its likely meaning, and how its function name was checked. Open “Source and limits” for full arguments and evidence.</p><div class="flow-map"><div class="flow-origin"><span class="flow-kind">Safe transaction</span><strong>Nonce ${esc(tx.nonce)}</strong><span class="mono">${esc(tx.safe)}</span></div><ul class="flow-root">${flowHtml(r.call, '1', actionLabels)}</ul></div><details class="graph-extra"><summary>Explore this call tree as an interactive graph</summary><div class="graph-shell"><div class="graph-top"><strong>Interactive call graph</strong><span>Drag to pan · scroll or pinch to zoom · select a node</span></div><div class="call-graph" role="img" aria-label="Interactive graph of calls encoded in this Safe transaction"></div><div class="graph-selection" aria-live="polite"></div></div></details>`;
   const actionSummary = r.risk.actionRatings.map(action => `<div class="planned-action">${pill(action.level)}<div><span class="action-stage">${esc(action.stage === 'schedule' ? 'Encoded to schedule' : 'Encoded to call')} · interpretation</span><strong>${esc(action.label)}</strong><p>${esc(action.reason)}</p></div></div>`).join('');
   const riskReasons = r.risk.reasons.filter(reason => !/^(Called|Scheduled):/.test(reason.message)).map(reason => `<div class="semantic-reason">${pill(reason.level)}<span>${esc(reason.message)}</span></div>`).join('');
-  const confidence = confidenceHtml(r.confidence);
-  const riskHtml = `${confidence}<div class="risk-summary"><div>${pill(r.risk.level)}<strong>${esc(r.risk.reviewPriority)} review priority</strong><span>${esc(r.risk.impactLevel)} potential impact</span></div>${priorityExplanation(r.risk)}<p>Priority reflects the possible impact of the decoded calls. It does not say the transaction is malicious or prove what will happen onchain.</p></div>${riskReasons}`;
+  const riskHtml = riskReasons;
   const checks = r.checks.map(c => `<div class="item">${pill(c.status)}<div class="item-content"><strong>${esc(c.name)}</strong><p class="mono">${esc(c.detail)}</p></div></div>`).join('');
   const findings = r.findings.length ? r.findings.map(f => `<div class="item">${pill(f.severity)}<div class="item-content"><strong>${esc(f.code)} · call ${esc(f.path)}</strong><p>${esc(f.message)}</p></div></div>`).join('') : '<p class="meta">No known intent pattern matched. This does not establish safety.</p>';
   const emptyEffects = r.simulation?.unavailable ? 'Simulation was unavailable, so no state change was measured.' : r.simulation && r.simulation.stateDiffAvailable === false ? 'The simulation provider did not return a storage diff. Absence of a diff is not evidence of no change.' : r.simulation ? 'The simulation returned no complete storage, balance, or asset changes in its response.' : 'No simulation or execution trace has measured these changes yet.';
@@ -669,7 +691,7 @@ function reportHtml(r, retryNote = '') {
   const bytecodeStatus = targetVerificationSummary(r);
   const lifecycle = lifecycleStatus(r);
   const stage = lifecycle.detail;
-  return `<div class="report-header"><div class="safe-identity"><span>SAFE MULTISIG · ${esc(r.network)}</span><a href="${esc(safeUrl)}" target="_blank" rel="noopener noreferrer" aria-label="${safeUiKnown ? 'Open Safe' : 'Open contract'} ${esc(tx.safe)} on ${safeUiKnown ? 'Safe Global' : 'KatanaScan'}">${esc(tx.safe)} ↗</a><small>${safeUiKnown ? 'Open in Safe' : 'Open in KatanaScan · Safe web UI availability not verified'}</small></div><div class="report-heading">${lifecycleBadge(lifecycle)}<h2>Safe nonce ${esc(tx.nonce)}</h2><span>${esc(stage)}</span></div><div class="hash-line mono">${esc(r.hash)}</div><div class="header-verification">${bytecodeStatus.tone === 'partial' ? '<span class="pill partial">Past code unchecked</span>' : pill(bytecodeStatus.tone)}<span>${esc(bytecodeStatus.label)}</span></div></div>${exampleContext}${evidence}${r.warnings.map(w => `<div class="notice notice-inset">${esc(w)}</div>`).join('')}${section('1 · Evidence and hash checks', verificationHtml(r))}${section('2 · What this transaction can do', `${riskHtml}${flow}<details class="technical"><summary>Technical details: decoded arguments and raw calldata for this call graph</summary><div class="technical-body">${callHtml(r.call)}${findings}</div></details>`)}${section('3 · Changes encoded in the transaction', `${actionSummary || '<p class="meta">No decoded action available.</p>'}<p class="meta">These are intended calls, not measured state changes. A scheduled call and an execute call can both appear in the same Safe transaction.</p>`)}${section('4 · Target bytecode and verified source', targetChecksHtml(r, retryNote))}${section('5 · Measured effects and simulation', `${sim}${effects}${checks}${simulateAction}`)}${section('Transaction facts', `<div class="field-grid">${field('Safe', tx.safe)}${field('Target', tx.to)}${field('Operation', tx.operation === 1 ? 'Delegatecall' : 'Call')}${field('Nonce', tx.nonce)}${field('Value', `${tx.value} wei`)}${field('Execution', lifecycle.label)}</div>`)}${section('What this review cannot prove', '<p class="meta">Decoded calldata shows intended calls. Confirm the Safe hash on the signing device, verify target bytecode and delegatecalls, and inspect a simulation trace for actual state changes. A simulation covers one block and one execution path.</p>')}`;
+  return `<div class="report-header"><div class="safe-identity"><span>SAFE MULTISIG · ${esc(r.network)}</span><a href="${esc(safeUrl)}" target="_blank" rel="noopener noreferrer" aria-label="${safeUiKnown ? 'Open Safe' : 'Open contract'} ${esc(tx.safe)} on ${safeUiKnown ? 'Safe Global' : 'KatanaScan'}">${esc(tx.safe)} ↗</a><small>${safeUiKnown ? 'Open in Safe' : 'Open in KatanaScan · Safe web UI availability not verified'}</small></div><div class="report-heading">${lifecycleBadge(lifecycle)}<h2>Safe nonce ${esc(tx.nonce)}</h2><span>${esc(stage)}</span></div><div class="hash-line mono">${esc(r.hash)}</div><div class="header-verification">${bytecodeStatus.tone === 'partial' ? '<span class="pill partial">Past code unchecked</span>' : pill(bytecodeStatus.tone)}<span>${esc(bytecodeStatus.label)}</span></div></div>${exampleContext}${evidence}${r.warnings.map(w => `<div class="notice notice-inset">${esc(w)}</div>`).join('')}${section('Start here · risk and what to check', startHereHtml(r, bytecodeStatus))}${section('1 · Evidence and hash checks', verificationHtml(r))}${section('2 · What this transaction can do', `${riskHtml}${flow}<details class="technical"><summary>Technical details: decoded arguments and raw calldata for this call graph</summary><div class="technical-body">${callHtml(r.call)}${findings}</div></details>`)}${section('3 · Changes encoded in the transaction', `${actionSummary || '<p class="meta">No decoded action available.</p>'}<p class="meta">These are intended calls, not measured state changes. A scheduled call and an execute call can both appear in the same Safe transaction.</p>`)}${section('4 · Target bytecode and verified source', targetChecksHtml(r, retryNote))}${section('5 · Measured effects and simulation', `${sim}${effects}${checks}${simulateAction}`)}${section('Transaction facts', `<div class="field-grid">${field('Safe', tx.safe)}${field('Target', tx.to)}${field('Operation', tx.operation === 1 ? 'Delegatecall' : 'Call')}${field('Nonce', tx.nonce)}${field('Value', `${tx.value} wei`)}${field('Execution', lifecycle.label)}</div>`)}${section('What this review cannot prove', '<p class="meta">Decoded calldata shows intended calls. Confirm the Safe hash on the signing device, verify target bytecode and delegatecalls, and inspect a simulation trace for actual state changes. A simulation covers one block and one execution path.</p>')}`;
 }
 function queueHtml(result) {
   const title = result.availability === 'not_safe' ? 'This address does not appear to be a Safe' : result.availability === 'absent' ? 'No Safe contract on this network' : result.scope === 'history' ? 'Executed history' : result.scope === 'both' ? 'Pending and executed' : 'Queued proposals';
@@ -703,6 +725,7 @@ function builderHtml(r) {
 // complete report, or the raw data behind both. Nothing is sent anywhere:
 // the saved file and the print view are built in this browser.
 const GUIDED_STEPS = [
+  ['Start here', 'Start here', 'The short answer: how much could be checked, how serious the calls are, what they do and what to check. The steps after this one hold the evidence.'],
   ['1 ·', 'Hash', 'Your signing device shows a hash. This step recalculates it from the transaction fields, so an altered interface cannot fake it. Compare it with the hash on your device.'],
   ['2 ·', 'Action', 'This is what the calldata does, in plain words. It is the part an attacker disguises, so read it here and not in the signing interface.'],
   ['3 ·', 'Changes', 'These are the changes the calls ask for. They are intended calls, not measured results.'],

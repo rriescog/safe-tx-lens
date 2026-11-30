@@ -1220,3 +1220,16 @@ test('the retro design shows report headings, which carry the nonce, in the read
   assert.match(css, /\.results :is\(h1,h2,h3,h4\),\.results \.flow-origin strong\{font-family:var\(--font-body\)/);
   assert.ok(css.indexOf('.results :is(h1,h2,h3,h4)') > css.indexOf('h1,h2,h3,h4{font-family:var(--font-display)}'), 'the report rule comes after the general heading rule');
 });
+
+test('the report opens with the score, what the transaction does and what to check', async () => {
+  const { readFile } = await import('node:fs/promises');
+  const source = await readFile(new URL('../web/app.js', import.meta.url), 'utf8');
+  // Start here is the first section and the first guided step.
+  assert.ok(source.indexOf("section('Start here · risk and what to check'") < source.indexOf("section('1 · Evidence and hash checks'"));
+  assert.match(source, /const GUIDED_STEPS = \[\n  \['Start here', 'Start here'/);
+  // It carries the confidence score, the priority, grouped actions and the checklist.
+  const start = source.slice(source.indexOf('function startHereHtml'), source.indexOf('function reportHtml'));
+  for (const part of ['confidenceHtml(r.confidence)', 'review priority', 'What this transaction does', 'Check before you sign', 'hash on your signing device']) assert.ok(start.includes(part), part);
+  // Repeated calls are counted once instead of listed 29 times.
+  assert.match(start, /group\.count > 1 \? `\$\{group\.count\} × /);
+});

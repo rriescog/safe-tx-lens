@@ -224,7 +224,7 @@ footer:not(.lp).site-footer{max-width:none;margin:0;padding:38px clamp(20px,4vw,
 .view-actions button,.guided-pager .secondary-action,.raw-view .secondary-action{width:auto;margin:0;padding:7px 12px;border:1px solid var(--line);border-radius:7px;background:var(--white);color:var(--ink);font-size:13px;font-weight:650}
 .view-note{flex-basis:100%;margin:0;font-size:12px;color:var(--green);min-height:1.2em}
 .view-note:empty{display:none}
-.report-section{scroll-margin-top:12px}.report-section h3:focus{outline:none}
+.report-section{scroll-margin-top:12px}.start-heading{margin:22px 0 10px;font-size:15px}.report-section h3:focus{outline:none}
 .guided-steps{list-style:none;margin:0;padding:10px 16px;display:flex;flex-wrap:wrap;gap:6px;border-bottom:1px solid var(--line)}
 .guided-steps button{width:auto;margin:0;display:inline-flex;align-items:center;gap:8px;padding:6px 12px 6px 6px;border:1px solid transparent;border-radius:99px;background:transparent;color:var(--muted);font-size:13px;font-weight:650;white-space:nowrap;text-align:left}
 .step-text{display:grid;line-height:1.2}.step-text small{font-size:11px;font-weight:500;color:var(--muted)}
