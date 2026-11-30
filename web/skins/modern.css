@@ -246,3 +246,6 @@ body{font-family:var(--font-body)}
 .lp-stage-cap button{background:none;border:0;color:var(--hero-fg);text-decoration:underline;cursor:pointer;font:inherit;padding:0}
 .lp-crt-wrap{display:none}
 @media (max-width:899px){.lp-hero{display:block}.lp-nav{position:static}.lp-hero-copy{margin-top:0;padding-block:8px 0}.lp-hero-grid{grid-template-columns:1fr;gap:20px;padding-block:12px 32px}.lp-stage-cap{display:block;position:static;text-align:left}}
+/* On a phone the header wraps and Menu can land on the left of the second row.
+   Its panel then opened off the left edge. Here the panel spans the header. */
+@media (max-width:600px){.lp-nav{position:relative}.lp-nav .lp-menu{position:static;margin-left:auto}.lp-nav .lp-menu nav{left:0;right:0;min-width:0;z-index:10}}

@@ -1121,9 +1121,9 @@ test('landing page obeys the strict CSP and offers both designs with retro first
 test('report offers guided, complete and raw views and builds its file in the browser', () => {
   const page = ui();
   const bar = page.evaluate('reportViewBarHtml()');
-  assert.match(bar, /data-view="guided" aria-pressed="true">Guided/);
-  assert.match(bar, /data-view="complete" aria-pressed="false">Complete/);
-  assert.match(bar, /data-view="raw" aria-pressed="false">Raw/);
+  // The whole report is the default; the step-by-step walk is one press away.
+  assert.match(bar, /data-view="complete" aria-pressed="true">Complete<\/button><button[^>]*data-view="guided" aria-pressed="false">Step by step/);
+  assert.match(bar, /data-view="raw" aria-pressed="false">Raw data/);
   assert.match(bar, /data-report-action="download">Save report file/);
   assert.match(bar, /data-report-action="print">Print or save as PDF/);
   assert.match(page.evaluate('reportViewBarHtml("raw")'), /data-view="raw" aria-pressed="true"/);
@@ -1131,7 +1131,7 @@ test('report offers guided, complete and raw views and builds its file in the br
   assert.equal(page.evaluate('guidedStepFor("4 · Target bytecode and verified source").label'), 'Contracts');
   assert.match(page.evaluate('guidedStepFor("2 · What this transaction can do").why'), /read it here and not in the signing interface/);
   assert.equal(page.evaluate('guidedStepFor("Something new").label'), 'Something new');
-  assert.equal(page.evaluate('storedReportView()'), 'guided');
+  assert.equal(page.evaluate('storedReportView()'), 'complete');
 });
 
 test('saved report file is self-contained and cannot be broken out of by transaction data', async () => {
@@ -1232,4 +1232,12 @@ test('the report opens with the score, what the transaction does and what to che
   for (const part of ['confidenceHtml(r.confidence)', 'review priority', 'What this transaction does', 'Check before you sign', 'hash on your signing device']) assert.ok(start.includes(part), part);
   // Repeated calls are counted once instead of listed 29 times.
   assert.match(start, /group\.count > 1 \? `\$\{group\.count\} × /);
+});
+
+test('the phone menu panel spans the header instead of opening off the left edge', async () => {
+  const { readFile } = await import('node:fs/promises');
+  for (const skin of ['retro', 'modern']) {
+    const css = await readFile(new URL(`../web/skins/${skin}.css`, import.meta.url), 'utf8');
+    assert.match(css, /@media \(max-width:600px\)\{\.lp-nav\{position:relative\}\.lp-nav \.lp-menu\{position:static;margin-left:auto\}\.lp-nav \.lp-menu nav\{left:0;right:0;min-width:0/, skin);
+  }
 });

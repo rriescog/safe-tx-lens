@@ -740,11 +740,11 @@ function guidedStepFor(title) {
   return known ? { label: known[1], why: known[2] } : { label: String(title), why: '' };
 }
 function storedReportView() {
-  try { const value = localStorage.getItem('reportView'); return REPORT_VIEWS.includes(value) ? value : 'guided'; } catch { return 'guided'; }
+  try { const value = localStorage.getItem('reportView'); return REPORT_VIEWS.includes(value) ? value : 'complete'; } catch { return 'complete'; }
 }
-function reportViewBarHtml(view = 'guided') {
+function reportViewBarHtml(view = 'complete') {
   const button = (name, label) => `<button type="button" data-view="${name}" aria-pressed="${name === view}">${label}</button>`;
-  return `<div class="view-bar"><div class="view-switch" role="group" aria-label="How to read this report">${button('guided', 'Guided')}${button('complete', 'Complete')}${button('raw', 'Raw')}</div><div class="view-actions"><button type="button" class="secondary-action" data-report-action="download">Save report file</button><button type="button" class="secondary-action" data-report-action="print">Print or save as PDF</button></div><p class="view-note" role="status"></p></div>`;
+  return `<div class="view-bar"><div class="view-switch" role="group" aria-label="How to read this report">${button('complete', 'Complete')}${button('guided', 'Step by step')}${button('raw', 'Raw data')}</div><div class="view-actions"><button type="button" class="secondary-action" data-report-action="download">Save report file</button><button type="button" class="secondary-action" data-report-action="print">Print or save as PDF</button></div><p class="view-note" role="status"></p></div>`;
 }
 // A saved report is a self-contained file: the report as shown, its styles,
 // and the raw data. "<" is escaped inside the data block so no transaction

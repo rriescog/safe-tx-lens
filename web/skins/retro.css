@@ -243,3 +243,6 @@ body{font-family:var(--font-body)}
 .lp-kicker{color:var(--accent);font-family:var(--font-screen);font-size:1.3rem}
 .lp-stage:not(.lp-is-3d){aspect-ratio:auto}
 .lp-screen pre .lp-ok{color:#94E089}.lp-screen pre .lp-hot{color:#EDF171}
+/* On a phone the header wraps and Menu can land on the left of the second row.
+   Its panel then opened off the left edge. Here the panel spans the header. */
+@media (max-width:600px){.lp-nav{position:relative}.lp-nav .lp-menu{position:static;margin-left:auto}.lp-nav .lp-menu nav{left:0;right:0;min-width:0;z-index:10}}
