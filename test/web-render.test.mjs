@@ -1213,3 +1213,10 @@ test('Back and Next stay on screen while reading a long step', async () => {
   // A scrolling ancestor would stop the pager from sticking to the screen.
   assert.match(css, /\.results\{min-height:460px;overflow:hidden;overflow:clip\}/);
 });
+
+test('the retro design shows report headings, which carry the nonce, in the readable body face', async () => {
+  const { readFile } = await import('node:fs/promises');
+  const css = await readFile(new URL('../web/skins/retro.css', import.meta.url), 'utf8');
+  assert.match(css, /\.results :is\(h1,h2,h3,h4\),\.results \.flow-origin strong\{font-family:var\(--font-body\)/);
+  assert.ok(css.indexOf('.results :is(h1,h2,h3,h4)') > css.indexOf('h1,h2,h3,h4{font-family:var(--font-display)}'), 'the report rule comes after the general heading rule');
+});
