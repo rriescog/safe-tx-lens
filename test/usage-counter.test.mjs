@@ -44,6 +44,8 @@ test('the community service publishes running totals of page loads and completed
   try {
     await (await fetch(`${base}/`)).text();
     await (await fetch(`${base}/?hash=0xabc`)).text();
+    // A monitor's HEAD check is answered but is not a visit.
+    assert.equal((await fetch(`${base}/`, { method: 'HEAD' })).status, 200);
     assert.equal((await post('/api/inspect', { input: plan, network: 'eth' }, '203.0.113.10')).status, 200);
     assert.equal((await post('/api/inspect', { input: 'not a transaction', network: 'eth' }, '203.0.113.11')).status >= 400, true);
     assert.equal((await post('/mcp', { jsonrpc: '2.0', id: 1, method: 'tools/list', params: {} }, '203.0.113.12')).status, 200);

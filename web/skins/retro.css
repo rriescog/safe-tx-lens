@@ -18,6 +18,10 @@ body::after{content:"";position:fixed;inset:0;pointer-events:none;z-index:40;bac
 :root.no-crt body::after{display:none}
 :where(.lp) :is(h1,h2,h3){font-family:var(--font-display);font-weight:600;line-height:1.1;margin:0;text-wrap:balance}
 h1,h2,h3,h4{font-family:var(--font-display)}
+/* Report and queue headings carry data (nonce, addresses, counts). The pixel
+   display face makes digits such as 6, 8 and 0 hard to tell apart, so data
+   headings use the body face, which has a dotted zero. */
+.results :is(h1,h2,h3,h4),.results .flow-origin strong{font-family:var(--font-body);font-variant-numeric:tabular-nums;letter-spacing:0}
 :where(.lp) p{margin:0}a{color:var(--cyan)}
 .lp-wrap{max-width:1180px;margin:0 auto;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
 :focus-visible{outline:3px solid var(--accent);outline-offset:3px}
@@ -228,6 +232,9 @@ body{font-family:var(--font-body)}
 @media (max-width:1280px){.lp-edition{display:none}}
 .lp-nav ul a{white-space:nowrap}
 @media (max-width:1240px){.lp-nav ul,.lp-nav > .lp-btn{display:none}.lp-menu{display:block}.lp-skin-switch{margin-left:auto}.lp-menu{margin-left:0}}
+/* The links take a row of their own: brand, design switch and buttons stay on
+   the first row. In one row the header was wider than the page and was cut off. */
+@media (min-width:1241px){.lp-nav{flex-wrap:wrap;row-gap:10px}.lp-nav .lp-primary-nav{order:5;flex-basis:100%;min-width:0}.lp-nav ul{margin-left:0;flex-wrap:wrap;row-gap:6px}.lp-nav .lp-skin-switch{margin-left:auto}.lp-nav > .lp-btn{margin-left:0}}
 @media (max-width:900px){.lp-ledger3{grid-template-columns:1fr}}
 @media (max-width:600px){.lp-nav{flex-wrap:wrap;gap:10px}.lp-beta{display:none}}
 
@@ -236,3 +243,6 @@ body{font-family:var(--font-body)}
 .lp-kicker{color:var(--accent);font-family:var(--font-screen);font-size:1.3rem}
 .lp-stage:not(.lp-is-3d){aspect-ratio:auto}
 .lp-screen pre .lp-ok{color:#94E089}.lp-screen pre .lp-hot{color:#EDF171}
+/* On a phone the header wraps and Menu can land on the left of the second row.
+   Its panel then opened off the left edge. Here the panel spans the header. */
+@media (max-width:600px){.lp-nav{position:relative}.lp-nav .lp-menu{position:static;margin-left:auto}.lp-nav .lp-menu nav{left:0;right:0;min-width:0;z-index:10}}

@@ -227,6 +227,9 @@ body{font-family:var(--font-body)}
 @media (max-width:1280px){.lp-edition{display:none}}
 .lp-nav ul a{white-space:nowrap}
 @media (max-width:1240px){.lp-nav ul,.lp-nav > .lp-btn{display:none}.lp-menu{display:block}.lp-skin-switch{margin-left:auto}.lp-menu{margin-left:0}}
+/* The links take a row of their own: brand, design switch and buttons stay on
+   the first row. In one row the header was wider than the page and was cut off. */
+@media (min-width:1241px){.lp-nav{flex-wrap:wrap;row-gap:10px}.lp-nav .lp-primary-nav{order:5;flex-basis:100%;min-width:0}.lp-nav ul{margin-left:0;flex-wrap:wrap;row-gap:6px}.lp-nav .lp-skin-switch{margin-left:auto}.lp-nav > .lp-btn{margin-left:0}}
 @media (max-width:900px){.lp-ledger3{grid-template-columns:1fr}}
 @media (max-width:600px){.lp-nav{flex-wrap:wrap;gap:10px}.lp-beta{display:none}}
 
@@ -243,3 +246,6 @@ body{font-family:var(--font-body)}
 .lp-stage-cap button{background:none;border:0;color:var(--hero-fg);text-decoration:underline;cursor:pointer;font:inherit;padding:0}
 .lp-crt-wrap{display:none}
 @media (max-width:899px){.lp-hero{display:block}.lp-nav{position:static}.lp-hero-copy{margin-top:0;padding-block:8px 0}.lp-hero-grid{grid-template-columns:1fr;gap:20px;padding-block:12px 32px}.lp-stage-cap{display:block;position:static;text-align:left}}
+/* On a phone the header wraps and Menu can land on the left of the second row.
+   Its panel then opened off the left edge. Here the panel spans the header. */
+@media (max-width:600px){.lp-nav{position:relative}.lp-nav .lp-menu{position:static;margin-left:auto}.lp-nav .lp-menu nav{left:0;right:0;min-width:0;z-index:10}}
