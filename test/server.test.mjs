@@ -61,6 +61,19 @@ test('local API accepts an offline plan, rejects cross-origin posts, and limits 
     assert.match((await graphLibrary.text()).slice(0, 1000), /cytoscape/i);
     const offline = await (await fetch(`${origin}/web/offline.html`)).text();
     assert.match(offline, /No transaction report was stored/);
+    // The saved page must say the device failed to connect, not that the service is down,
+    // and must not carry inline styles, which the site's policy blocks.
+    assert.match(offline, /could not reach Safe Tx Lens/);
+    assert.match(offline, /does not mean the service is down/);
+    assert.doesNotMatch(offline, /is offline|<style/);
+    const offlineStyle = await fetch(`${origin}/web/offline.css`);
+    assert.equal(offlineStyle.status, 200);
+    assert.match(offlineStyle.headers.get('content-type'), /text\/css/);
+    const head = await fetch(`${origin}/`, { method: 'HEAD' });
+    assert.equal(head.status, 200);
+    assert.equal(await head.text(), '');
+    assert.equal((await fetch(`${origin}/healthz`, { method: 'HEAD' })).status, 200);
+    assert.equal((await fetch(`${origin}/no-such-page`, { method: 'HEAD' })).status, 404);
     for (const size of [192, 512]) {
       const icon = await fetch(`${origin}/web/icons/icon-${size}.png`);
       assert.equal(icon.status, 200);

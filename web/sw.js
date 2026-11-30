@@ -1,8 +1,9 @@
-const CACHE = 'safe-tx-lens-offline-v1';
+const CACHE = 'safe-tx-lens-offline-v2';
 const OFFLINE = '/web/offline.html';
+const OFFLINE_STYLE = '/web/offline.css';
 
 self.addEventListener('install', event => {
-  event.waitUntil(caches.open(CACHE).then(cache => cache.add(OFFLINE)));
+  event.waitUntil(caches.open(CACHE).then(cache => cache.addAll([OFFLINE, OFFLINE_STYLE])));
   self.skipWaiting();
 });
 self.addEventListener('activate', event => {
@@ -12,8 +13,10 @@ self.addEventListener('activate', event => {
   ]));
 });
 self.addEventListener('fetch', event => {
-  if (event.request.mode !== 'navigate') return;
   const url = new URL(event.request.url);
-  if (url.origin !== self.location.origin || url.pathname.startsWith('/api/')) return;
+  if (url.origin !== self.location.origin) return;
+  // The saved page needs its stylesheet when the network is unreachable.
+  if (url.pathname === OFFLINE_STYLE) return event.respondWith(fetch(event.request).catch(() => caches.match(OFFLINE_STYLE)));
+  if (event.request.mode !== 'navigate' || url.pathname.startsWith('/api/')) return;
   event.respondWith(fetch(event.request).catch(() => caches.match(OFFLINE)));
 });

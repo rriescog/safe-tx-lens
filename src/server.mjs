@@ -142,12 +142,17 @@ export async function serve({ port = 4173, rpcUrl, publicMode = false, community
     }
   }
   const handler = async (req, res) => {
+    // Uptime monitors and link checkers ask with HEAD. Node sends no body for
+    // it, so answer as for GET, without counting it as a page load.
+    const headOnly = req.method === 'HEAD';
+    if (headOnly) req.method = 'GET';
     if (req.method === 'GET' && req.url === '/healthz') return reply(res, 200, { ok: true });
     if (req.method === 'GET' && req.url === '/favicon.ico') return reply(res, 204, '');
     if (req.method === 'GET' && req.url === '/api/public-config') return reply(res, 200, supportConfig);
     if (req.method === 'GET' && req.url === '/api/usage') return usage?.available ? reply(res, 200, usage.snapshot(), 'application/json', { 'Cache-Control': 'no-store' }) : reply(res, 404, { error: 'Usage totals are not published by this instance', code: 'USAGE_UNAVAILABLE' });
     if (req.method === 'GET' && req.url === '/manifest.webmanifest') return reply(res, 200, await readFile(fileURLToPath(new URL('../web/manifest.webmanifest', import.meta.url)), 'utf8'), 'application/manifest+json');
     if (req.method === 'GET' && req.url === '/sw.js') return reply(res, 200, await readFile(fileURLToPath(new URL('../web/sw.js', import.meta.url)), 'utf8'), 'text/javascript', { 'Service-Worker-Allowed': '/' });
+    if (req.method === 'GET' && req.url === '/web/offline.css') return reply(res, 200, await readFile(fileURLToPath(new URL('../web/offline.css', import.meta.url)), 'utf8'), 'text/css');
     if (req.method === 'GET' && req.url === '/web/offline.html') return reply(res, 200, await readFile(fileURLToPath(new URL('../web/offline.html', import.meta.url)), 'utf8'), 'text/html');
     if (req.method === 'GET' && req.url === '/web/social-card.png') return reply(res, 200, await readFile(fileURLToPath(new URL('../web/social-card.png', import.meta.url))), 'image/png');
     const appIcon = req.method === 'GET' ? /^\/web\/icons\/icon-(192|512)\.png$/.exec(req.url ?? '') : null;
@@ -156,7 +161,7 @@ export async function serve({ port = 4173, rpcUrl, publicMode = false, community
     if (req.method === 'GET' && req.url === '/api/network-examples') return reply(res, 200, await readFile(fileURLToPath(new URL('../web/network-examples.json', import.meta.url)), 'utf8'), 'application/json');
     // Query strings identify a UI deep link, not a different route. Keep the
     // root page available for /?hash=... and even an empty trailing ?.
-    if (req.method === 'GET' && new URL(req.url ?? '/', 'http://localhost').pathname === '/') { usage?.count('pageLoads'); return reply(res, 200, html, 'text/html'); }
+    if (req.method === 'GET' && new URL(req.url ?? '/', 'http://localhost').pathname === '/') { if (!headOnly) usage?.count('pageLoads'); return reply(res, 200, html, 'text/html'); }
     if (req.method === 'GET' && req.url === '/web/app.js') return reply(res, 200, await readFile(fileURLToPath(new URL('../web/app.js', import.meta.url)), 'utf8'), 'text/javascript');
     if (req.method === 'GET' && req.url === '/web/vendor/cytoscape.min.js') return reply(res, 200, await readFile(fileURLToPath(new URL('../node_modules/cytoscape/dist/cytoscape.min.js', import.meta.url)), 'utf8'), 'text/javascript');
     // Skins, the design switch, the decorative 3D heroes and bundled fonts.
