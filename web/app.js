@@ -310,11 +310,14 @@ function decodeEvidence(call) {
   if (call.decodeBasis === 'known_signature') return '<div class="decode-source">Calldata fits a built-in function format. The called code or proxy implementation has not been matched to that format.</div>';
   return '';
 }
+// A delegatecall to Safe's own MultiSend, with address and code both matched,
+// is the routine way a Safe batches calls and is not shown as a danger.
+function officialBatch(call) { return call.operation === 1 && call.library?.status === 'code_match'; }
 function callHtml(call) {
   const title = call.method ?? (call.data === '0x' ? 'Native transfer or nonce-only call' : `Unknown ${call.selector}`);
   const args = call.args?.length ? `<div>${call.args.map(arg => `<div class="arg"><span>${esc(arg.name)}</span><span>${esc(argValue(arg, call))}</span></div>`).join('')}</div>` : '';
   const children = call.children?.length ? `<div class="call-children">${call.children.map(callHtml).join('')}</div>` : '';
-  return `<div class="call"><div class="call-title">${esc(title)} ${call.operation === 1 ? pill('DELEGATECALL') : ''} ${call.stage === 'schedule' ? pill('scheduled') : ''}</div><div class="call-detail mono">${call.via ? `${esc(call.via)} · ` : ''}To ${esc(call.to)} · ${esc(call.value)} wei</div>${decodeEvidence(call)}${args}${call.decodeError ? `<p class="notice danger">Decode error: ${esc(call.decodeError)}</p>` : ''}${children}<details><summary>Raw calldata</summary><div class="raw">${esc(call.data)}</div></details></div>`;
+  return `<div class="call"><div class="call-title">${esc(title)} ${call.operation === 1 ? officialBatch(call) ? `<span class="pill info">Official Safe ${esc(call.library.name)} ${esc(call.library.version)}</span>` : pill('DELEGATECALL') : ''} ${call.stage === 'schedule' ? pill('scheduled') : ''}</div><div class="call-detail mono">${call.via ? `${esc(call.via)} · ` : ''}To ${esc(call.to)} · ${esc(call.value)} wei</div>${decodeEvidence(call)}${args}${call.decodeError ? `<p class="notice danger">Decode error: ${esc(call.decodeError)}</p>` : ''}${children}<details><summary>Raw calldata</summary><div class="raw">${esc(call.data)}</div></details></div>`;
 }
 // Every mark that is not green gets a plain explanation and a next step, so
 // a reader never has to guess whether a label means "danger", "be careful" or
@@ -386,7 +389,7 @@ function flowHtml(node, path, labels) {
   const expression = callExpression(node);
   const interpretation = labels.get(path);
   const source = callSource(node);
-  const kind = /^schedule/.test(method) || node.stage === 'schedule' ? 'Schedule' : /^execute/.test(method) ? 'Execute' : node.operation === 1 ? 'Delegatecall' : 'Call';
+  const kind = /^schedule/.test(method) || node.stage === 'schedule' ? 'Schedule' : /^execute/.test(method) ? 'Execute' : officialBatch(node) ? 'Safe batch' : node.operation === 1 ? 'Delegatecall' : 'Call';
   const children = node.children?.length ? `<ul class="flow-children">${node.children.map((child, i) => flowHtml(child, `${path}.${i + 1}`, labels)).join('')}</ul>` : '';
   const meaning = node.method && interpretation && interpretation !== expression ? `<span class="flow-interpretation">Likely meaning: ${esc(interpretation)}</span>` : '';
   const argumentsHtml = node.args?.length ? `<div class="flow-args"><strong>Decoded arguments</strong>${node.args.map((arg, index) => { const raw = typeof arg.value === 'string' && /^-?\d+$/.test(arg.value) ? arg.value : JSON.stringify(arg.value) ?? 'unavailable'; const display = raw.length > 512 ? `${raw.slice(0, 509)}… (full bytes in raw calldata)` : raw; return `<div><span>${esc(arg.name || `arg${index}`)}</span><code>${esc(display)}</code></div>`; }).join('')}</div>` : '';
@@ -400,7 +403,7 @@ function graphElements(r) {
   function visit(call, path, parent) {
     if (elements.filter(element => !element.data.source).length >= 80) { omitted++; return; }
     const method = call.method?.split('(')[0] ?? (call.data === '0x' ? 'Value or empty call' : `Unknown ${call.selector}`);
-    const kind = call.operation === 1 ? 'delegatecall' : call.stage === 'schedule' || /^schedule/.test(method) ? 'schedule' : /^execute/.test(method) ? 'execute' : 'call';
+    const kind = call.operation === 1 && !officialBatch(call) ? 'delegatecall' : call.stage === 'schedule' || /^schedule/.test(method) ? 'schedule' : /^execute/.test(method) ? 'execute' : 'call';
     const interpretation = labels.get(path);
     const detail = `${callExpression(call)}${interpretation && interpretation !== callExpression(call) ? `\nLikely meaning: ${interpretation}` : ''}\n${callSource(call).label}\n${kind} to ${call.to}\nValue: ${call.value} wei${call.decodeSource ? `\nABI evidence: ${call.decodeSource}` : ''}${call.decodeError ? `\nDecode error: ${call.decodeError}` : ''}`;
     // Keep canvas labels short; the selected-node panel has the full action.

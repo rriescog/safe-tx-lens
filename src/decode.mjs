@@ -1,4 +1,5 @@
 import { Interface, getAddress, id } from 'ethers';
+import { safeLibrary } from './safe-libraries.mjs';
 import { readJsonResponse } from './response-boundary.mjs';
 
 const IFACE = new Interface([
@@ -92,6 +93,8 @@ export function decodeCall(tx, depth = 0, budget = { count: 0 }) {
       result.decodeBasis = 'known_signature';
       result.args = parsed.fragment.inputs.map((input, index) => ({ name: input.name, value: clean(parsed.args[index]) }));
       if (parsed.name === 'multiSend') {
+        const library = safeLibrary(result.to);
+        if (library) result.library = library;
         result.children = unpackMultiSend(parsed.args[0]).map(child => decodeCall({ ...child, stage: result.stage, via: 'batch call' }, depth + 1, budget));
       } else if (parsed.name === 'multicall') {
         // multicall(bytes[]) runs each entry on the called contract itself
