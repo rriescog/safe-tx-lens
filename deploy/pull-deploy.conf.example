@@ -1,0 +1,19 @@
+# /etc/safe-tx-lens/pull-deploy.conf — owned by root, read by the deploy user.
+# It names the one image this server will run and the only build identity it
+# accepts. Changing these values changes what the server trusts.
+APP_DIR=/home/deploy/safe-tx-lens
+DOMAIN=safetxlens.org
+IMAGE_REPO=ghcr.io/rriescog/safe-tx-lens
+IMAGE_TAG=main
+SOURCE_REPO=rriescog/safe-tx-lens
+SIGNER_WORKFLOW=.github/workflows/ci-cd.yml
+SOURCE_REF=refs/heads/main
+# The proof tool needs a GitHub login to start. Use a token with no
+# permissions: it only identifies the caller.
+GH_TOKEN_FILE=/etc/safe-tx-lens/github-token
+# Optional services. A flag set to true needs its key file in APP_DIR.
+TENDERLY_ENABLED=false
+TENDERLY_ACCOUNT=
+TENDERLY_PROJECT=
+ETHERSCAN_ENABLED=false
+OKLINK_ENABLED=false

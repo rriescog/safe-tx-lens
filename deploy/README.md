@@ -31,3 +31,20 @@ The community container uses the public RPC defaults in `src/onchain.mjs` and re
 `safetxlens.org` is proxied by Cloudflare. The Caddyfile accepts connections only from Cloudflare's published ranges and takes the visitor address from `CF-Connecting-IP`; the per-IP quota depends on it. Update both range lists in `deploy/Caddyfile` when https://www.cloudflare.com/ips changes.
 
 Other sites hosted on the same VPS belong in `~/safe-tx-lens/sites/*.caddy` on the server. Deployments create that directory but never copy into or overwrite it, and every deployment validates and reloads Caddy so the running configuration always matches the files on disk. Do not edit `~/safe-tx-lens/Caddyfile` on the server: the next deployment replaces it.
+
+## Pull-based deployment (being introduced)
+
+The goal is that GitHub holds no credential for the server. The workflow publishes the image and a signed statement of which workflow, branch and commit built it. The server looks for a new image every two minutes, checks that statement, and only then runs the image. This is being introduced in steps; until the last step the SSH deployment above stays in place.
+
+1. **Publish the proof.** The `publish` job signs build provenance with `actions/attest` and stores it beside the image. The image also carries `deploy/compose*.yaml` and `deploy/Caddyfile` under `/app/deploy`.
+2. **Install the deployer on the server**, as root, once:
+   - `gh` 2.68 or newer (it provides `gh attestation verify --source-ref`).
+   - `deploy/pull-deploy.sh` as `/usr/local/sbin/safe-tx-lens-pull-deploy`, mode `0755`, owned by root.
+   - `/etc/safe-tx-lens/pull-deploy.conf` from `deploy/pull-deploy.conf.example`, owned by root, readable by the deploy user.
+   - `/etc/safe-tx-lens/github-token`: a GitHub token with no permissions, readable by the deploy user. The proof tool will not start without a login.
+   - `deploy/systemd/*` into `/etc/systemd/system`, then `systemctl enable --now safe-tx-lens-deploy.timer`.
+3. **Remove the SSH path:** delete the `deploy` job, the `DEPLOY_SSH_KEY`, `DEPLOY_KNOWN_HOSTS` and `GHCR_READ_TOKEN` secrets, and the CI key from the deploy user's `authorized_keys`.
+
+What the deployer does on each run: resolve the digest behind the `main` tag; stop if it is already running; verify provenance against the repository, workflow file and branch named in the configuration; pull by digest; take the Compose files and Caddyfile from inside the image and validate them; switch; wait for the app's health check; restore the previous version and remember the rejected digest if the new one does not become healthy. `journalctl -u safe-tx-lens-deploy` shows each decision.
+
+What this does not change: anyone who can put a commit on `main` still reaches production, because the server trusts what the workflow builds from that branch. The deployer script itself is never replaced by a deployment.

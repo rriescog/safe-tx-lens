@@ -1,0 +1,10 @@
+[Unit]
+Description=Safe Tx Lens: look for a new release every two minutes
+
+[Timer]
+OnBootSec=2min
+OnUnitInactiveSec=2min
+RandomizedDelaySec=20s
+
+[Install]
+WantedBy=timers.target
