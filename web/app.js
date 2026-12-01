@@ -693,6 +693,24 @@ function reportHtml(r, retryNote = '') {
   const stage = lifecycle.detail;
   return `<div class="report-header"><div class="safe-identity"><span>SAFE MULTISIG · ${esc(r.network)}</span><a href="${esc(safeUrl)}" target="_blank" rel="noopener noreferrer" aria-label="${safeUiKnown ? 'Open Safe' : 'Open contract'} ${esc(tx.safe)} on ${safeUiKnown ? 'Safe Global' : 'KatanaScan'}">${esc(tx.safe)} ↗</a><small>${safeUiKnown ? 'Open in Safe' : 'Open in KatanaScan · Safe web UI availability not verified'}</small></div><div class="report-heading">${lifecycleBadge(lifecycle)}<h2>Safe nonce ${esc(tx.nonce)}</h2><span>${esc(stage)}</span></div><div class="hash-line mono">${esc(r.hash)}</div><div class="header-verification">${bytecodeStatus.tone === 'partial' ? '<span class="pill partial">Past code unchecked</span>' : pill(bytecodeStatus.tone)}<span>${esc(bytecodeStatus.label)}</span></div></div>${exampleContext}${evidence}${r.warnings.map(w => `<div class="notice notice-inset">${esc(w)}</div>`).join('')}${section('Start here · risk and what to check', startHereHtml(r, bytecodeStatus))}${section('1 · Evidence and hash checks', verificationHtml(r))}${section('2 · What this transaction can do', `${riskHtml}${flow}<details class="technical"><summary>Technical details: decoded arguments and raw calldata for this call graph</summary><div class="technical-body">${callHtml(r.call)}${findings}</div></details>`)}${section('3 · Changes encoded in the transaction', `${actionSummary || '<p class="meta">No decoded action available.</p>'}<p class="meta">These are intended calls, not measured state changes. A scheduled call and an execute call can both appear in the same Safe transaction.</p>`)}${section('4 · Target bytecode and verified source', targetChecksHtml(r, retryNote))}${section('5 · Measured effects and simulation', `${sim}${effects}${checks}${simulateAction}`)}${section('Transaction facts', `<div class="field-grid">${field('Safe', tx.safe)}${field('Target', tx.to)}${field('Operation', tx.operation === 1 ? 'Delegatecall' : 'Call')}${field('Nonce', tx.nonce)}${field('Value', `${tx.value} wei`)}${field('Execution', lifecycle.label)}</div>`)}${section('What this review cannot prove', '<p class="meta">Decoded calldata shows intended calls. Confirm the Safe hash on the signing device, verify target bytecode and delegatecalls, and inspect a simulation trace for actual state changes. A simulation covers one block and one execution path.</p>')}`;
 }
+function queueActionSummary(r) {
+  const actions = r.actions ?? [];
+  if (!actions.length) return r.call.method || r.call.selector;
+  const groups = new Map();
+  let unnamed = 0;
+  for (const action of actions) {
+    if (!action.method && /^Unknown call /.test(action.label)) { unnamed += 1; continue; }
+    groups.set(action.label, (groups.get(action.label) ?? 0) + 1);
+  }
+  const named = [...groups].map(([label, count]) => count > 1 ? `${count} × ${label}` : label);
+  const shown = named.slice(0, 3);
+  if (named.length > shown.length) shown.push(`${named.length - shown.length} more kinds of call`);
+  const open = `open it to decode ${unnamed === 1 ? 'it' : 'them'}`;
+  const batch = r.call.children?.length ? `${r.call.method?.split('(')[0] ?? 'Batch'} with ${actions.length} ${actions.length === 1 ? 'call' : 'calls'}` : '';
+  if (unnamed && !named.length) return batch ? `${batch}, not named in this preview, ${open}` : `${unnamed} ${unnamed === 1 ? 'call' : 'calls'} not named in this preview, ${open}`;
+  if (unnamed) shown.push(`${unnamed} ${unnamed === 1 ? 'call' : 'calls'} not named in this preview, ${open}`);
+  return `${batch ? `${batch}: ` : ''}${shown.join('; ')}`;
+}
 function queueHtml(result) {
   const title = result.availability === 'not_safe' ? 'This address does not appear to be a Safe' : result.availability === 'absent' ? 'No Safe contract on this network' : result.scope === 'history' ? 'Executed history' : result.scope === 'both' ? 'Pending and executed' : 'Queued proposals';
   const notices = (result.warnings ?? []).map(warning => `<div class="notice notice-inset notice-inset-both">${esc(warning)}</div>`).join('');
@@ -705,7 +723,7 @@ function queueHtml(result) {
   const rowHtml = ({ report: r, index }, stale = false) => {
     const lifecycle = lifecycleStatus(r, stale, r.evidence?.source ?? result.source);
     const signatures = !r.transaction.isExecuted && result.safeState?.threshold != null ? ` · ${r.transaction.confirmations?.length ?? 0}/${result.safeState.threshold} confirmations reported by service` : '';
-    return `<div class="queue-row${stale ? ' queue-row-obsolete' : ''}" data-index="${index}" role="button" tabindex="0">${lifecycleBadge(lifecycle)}${pill(r.risk.reviewPriority)}<strong class="mono">${esc(r.hash)}</strong><p>${esc(lifecycle.detail)} · ${esc(r.network)} · Nonce ${esc(r.transaction.nonce)}${signatures} · ${esc(r.actions.map(action => action.label).join('; ') || r.call.method || r.call.selector)} · ${esc(r.risk.impactLevel)} potential impact</p></div>`;
+    return `<div class="queue-row${stale ? ' queue-row-obsolete' : ''}" data-index="${index}" role="button" tabindex="0">${lifecycleBadge(lifecycle)}${pill(r.risk.reviewPriority)}<strong class="mono">${esc(r.hash)}</strong><p>${esc(lifecycle.detail)} · ${esc(r.network)} · Nonce ${esc(r.transaction.nonce)}${signatures} · ${esc(queueActionSummary(r))} · ${esc(r.risk.impactLevel)} potential impact</p></div>`;
   };
   const count = obsolete.length ? `${actionable.length} at or above reported Safe nonce ${currentNonce} · ${obsolete.length} obsolete in this page` : `${rows.length} shown`;
   const header = `<div class="queue-header"><h2>${title}</h2><div class="meta mono">${esc(result.safe)} · ${esc(result.networks?.join(', ') ?? result.network)} · ${count} · ${esc(result.source === 'safe_api_untrusted' ? 'Safe Transaction Service · unsigned record' : result.source)}${result.truncated ? ' · more may exist' : ''}</div></div>`;

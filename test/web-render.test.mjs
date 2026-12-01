@@ -169,6 +169,24 @@ test('queue separates stale unexecuted records from the current nonce', async ()
   assert.match(html, /potential impact if executed, not whether a proposal is malicious/);
 });
 
+test('a queue row sums up a large batch instead of listing every call', async () => {
+  const page = ui();
+  const batch = new Interface(['function multicall(bytes[] data)', 'function execute(address target, bytes data)', 'function transfer(address to, uint256 amount)']);
+  const inner = '0x3333333333333333333333333333333333333333';
+  const unknown = selector => batch.encodeFunctionData('execute', [inner, `${selector}${'00'.repeat(32)}`]);
+  const named = batch.encodeFunctionData('execute', [inner, batch.encodeFunctionData('transfer', [inner, 5n])]);
+  const data = batch.encodeFunctionData('multicall', [[...Array(16).fill(unknown('0xc7e6d61c')), ...Array(9).fill(unknown('0x9210db2c')), named, named]]);
+  const report = await analyze({ safe: '0x1111111111111111111111111111111111111111', to: '0x2222222222222222222222222222222222222222', value: '0', data, operation: 0, nonce: '14' }, 'eth', { fetchState: false });
+  page.context.sample = { kind: 'queue', scope: 'pending', safe: report.transaction.safe, network: 'eth', source: 'safe_api', availability: 'available', safeState: { nonce: '14', threshold: 5 }, reports: [report] };
+  const html = page.evaluate('queueHtml(sample)');
+  assert.match(html, /multicall with 27 calls: 2 × transfer\(/);
+  assert.match(html, /25 calls not named in this preview, open it to decode them/);
+  assert.doesNotMatch(html, /Unknown call/);
+  const allUnknown = await analyze({ ...report.transaction, data: batch.encodeFunctionData('multicall', [Array(29).fill(unknown('0x9210db2c'))]) }, 'eth', { fetchState: false });
+  page.context.sample = { ...page.context.sample, reports: [allUnknown] };
+  assert.match(page.evaluate('queueHtml(sample)'), /multicall with 29 calls, not named in this preview, open it to decode them ·/);
+});
+
 test('an undeployed Safe URL shows a chain-specific explanation', () => {
   const page = ui();
   page.context.sample = { kind: 'queue', scope: 'pending', safe: '0x1111111111111111111111111111111111111111', network: 'kat', source: 'unavailable', availability: 'absent', reports: [], warnings: ['No contract is deployed on kat'] };
