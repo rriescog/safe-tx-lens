@@ -39,11 +39,14 @@ export function assessRisk({ call, actions, findings, effects, checks, simulatio
   for (const action of actionRatings) add(action.score, `${action.stage === 'schedule' ? 'Scheduled' : 'Called'}: ${action.label}. ${action.reason}`);
   for (const finding of findings) {
     if (finding.code === 'DELEGATECALL') {
-      const parsedBatch = transaction.operation === 1 && call?.method === 'multiSend(bytes)' && call.children.length > 0 && !call.decodeError;
-      add(parsedBatch ? 60 : 95, parsedBatch
-        ? 'MultiSend uses delegatecall. Its inner actions were decoded; review the target bytecode result below and the execution context.'
+      // Only the official library's address earns the lower score; a batch
+      // shaped like multiSend at any other address is an unknown delegatecall.
+      const officialAddress = finding.path === '1' && transaction.operation === 1 && call?.method === 'multiSend(bytes)' && call.library?.status === 'address_match' && call.children.length > 0 && !call.decodeError;
+      add(officialAddress ? 60 : 95, officialAddress
+        ? finding.message ?? `Delegatecall to the address of Safe ${call.library.name} ${call.library.version}; its code on this network was not checked.`
         : 'Delegatecall can execute target code in Safe storage context; review the target bytecode result below and the execution context.');
     }
+    if (finding.code === 'SAFE_LIBRARY_CODE_MISMATCH') add(100, 'The target has the address of a Safe library but different code.');
     if (finding.code === 'GAS_REFUND') add(80, 'Gas refund fields can move value beyond the visible target call.');
     if (finding.code === 'EXECUTION_MISMATCH') add(100, 'Historical simulation differs from the recorded execution outcome.');
     if (finding.code === 'TARGET_CODE_MISMATCH') add(100, 'Verified source bytecode differs from the target bytecode returned by the RPC.');
@@ -55,7 +58,7 @@ export function assessRisk({ call, actions, findings, effects, checks, simulatio
   if (effects.some(effect => effect.severity === 'critical')) add(95, 'Simulation shows a change to authority, implementation, or Safe singleton storage.');
   if (effects.some(effect => effect.kind === 'asset_transfer')) add(80, 'Simulation shows asset transfers. Review recipients and amounts.');
   const reviewScore = Math.max(impactScore, ...reasons.map(item => item.score), 0);
-  const uncertain = findings.some(finding => ['UNKNOWN_SELECTOR', 'SELECTOR_CANDIDATE', 'MULTISEND_TARGET_UNVERIFIED'].includes(finding.code)) || actionRatings.some(action => ['selector_candidate', 'proxy_candidate_abi', 'explorer_abi'].includes(action.decodeBasis) || (action.method === null && action.selector !== '0x'));
+  const uncertain = findings.some(finding => ['UNKNOWN_SELECTOR', 'SELECTOR_CANDIDATE', 'MULTISEND_TARGET_UNVERIFIED'].includes(finding.code) || (finding.code === 'DELEGATECALL' && finding.severity === 'warning')) || actionRatings.some(action => ['selector_candidate', 'proxy_candidate_abi', 'explorer_abi'].includes(action.decodeBasis) || (action.method === null && action.selector !== '0x'));
   const basis = simulation?.mode === 'conditional_threshold_override' ? 'decoded calldata and conditional simulated effects' : simulation?.success === true ? 'decoded calldata and simulated effects' : transaction.isExecuted ? 'onchain execution and decoded calldata' : 'decoded calldata only';
   return {
     level: level(reviewScore), impactLevel: level(impactScore), reviewPriority: level(reviewScore),

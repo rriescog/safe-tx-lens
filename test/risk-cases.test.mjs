@@ -32,10 +32,13 @@ test('risk escalates independently for hash failures, changed code, permissions 
   assert.equal(rate('noop()', '0x12345678', { effects: [{ severity: 'warning', kind: 'asset_transfer' }] }).reviewPriority, 'high');
 });
 
-test('decoded MultiSend lowers generic delegatecall alert but retains action risk', () => {
-  const findings = [{ code: 'DELEGATECALL' }];
-  const batch = rate('noop()', '0x12345678', { findings, transaction: { ...transaction, operation: 1 }, call: { method: 'multiSend(bytes)', children: [{}] } });
+test('only a batch at an official Safe MultiSend address lowers the delegatecall alert', () => {
+  const findings = [{ code: 'DELEGATECALL', path: '1' }];
+  const library = { name: 'MultiSend', version: '1.3.0', status: 'address_match' };
+  const batch = rate('noop()', '0x12345678', { findings, transaction: { ...transaction, operation: 1 }, call: { method: 'multiSend(bytes)', library, children: [{}] } });
   assert.equal(batch.reviewPriority, 'medium');
+  const lookalike = rate('noop()', '0x12345678', { findings, transaction: { ...transaction, operation: 1 }, call: { method: 'multiSend(bytes)', children: [{}] } });
+  assert.equal(lookalike.reviewPriority, 'critical');
   const opaque = rate('noop()', '0x12345678', { findings, transaction: { ...transaction, operation: 1 }, call: { method: 'multiSend(bytes)', children: [], decodeError: 'bad' } });
   assert.equal(opaque.reviewPriority, 'critical');
   assert.equal(rate('noop()', '0x12345678', { transaction: { ...transaction, isExecuted: true } }).basis, 'onchain execution and decoded calldata');

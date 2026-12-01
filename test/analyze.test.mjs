@@ -123,7 +123,7 @@ test('nested governance calls expose the actual action and its risk', async () =
   assert.equal(report.call.children[0].children[0].children[0].method, 'forceUnstake(uint256)');
   assert.equal(report.risk.impactLevel, 'high');
   assert.equal(report.risk.reviewPriority, 'high');
-  assert.ok(report.risk.reasons.some(reason => /MultiSend uses delegatecall/.test(reason.message)));
+  assert.ok(report.risk.reasons.some(reason => /Delegatecall to the address of Safe MultiSend/.test(reason.message)));
 });
 
 test('a nonce-only Safe rejection has medium review priority', async () => {

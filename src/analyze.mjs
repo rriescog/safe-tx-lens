@@ -2,6 +2,7 @@ import { Interface, JsonRpcProvider, TypedDataEncoder, getAddress, id, isAddress
 import { chainId } from './chains.mjs';
 import { decodeCall, enrichCandidateCalls, enrichVerifiedCalls, summarizeCalls } from './decode.mjs';
 import { assessConfidence } from './confidence.mjs';
+import { confirmSafeLibraries } from './safe-libraries.mjs';
 import { assessRisk } from './risk.mjs';
 import { fetchTransaction, safeGet } from './safe-api.mjs';
 import { localCredentials } from './tenderly-storage.mjs';
@@ -67,7 +68,12 @@ export function classifyIntent(call) {
   const walk = (node, path) => {
     const method = node.method?.split('(')[0] ?? null;
     const add = (severity, code, message) => findings.push({ severity, code, path, message });
-    if (node.operation === 1) add('critical', 'DELEGATECALL', 'Delegatecall runs target code in the Safe storage context; inspect target bytecode and simulation.');
+    const library = method === 'multiSend' ? node.library : null;
+    const libraryName = library ? `Safe ${library.name} ${library.version}` : null;
+    if (library?.status === 'code_mismatch') add('critical', 'SAFE_LIBRARY_CODE_MISMATCH', `The target has the address of ${libraryName}, but its code on this network is not the code Safe published for it. Do not sign until this is explained.`);
+    if (node.operation === 1 && library?.status === 'code_match') add('info', 'DELEGATECALL_SAFE_LIBRARY', `Delegatecall to ${libraryName}, the official Safe batching library: address and code both match Safe's published deployment. This is how a Safe runs several calls in one transaction. Review the calls inside it.`);
+    else if (node.operation === 1 && library?.status === 'address_match') add('warning', 'DELEGATECALL', `Delegatecall to the address of ${libraryName}, the official Safe batching library. Its code on this network was not checked in this review, so this is not yet confirmed.`);
+    else if (node.operation === 1) add('critical', 'DELEGATECALL', method === 'multiSend' && !library ? 'Delegatecall to a contract that is not a Safe MultiSend deployment known to this tool. It runs that contract\'s code with full control of the Safe; inspect target bytecode and simulation.' : 'Delegatecall runs target code in the Safe storage context; inspect target bytecode and simulation.');
     if (node.value !== '0') add('info', 'NATIVE_VALUE', `Sends ${node.value} wei from the Safe.`);
     if (!method && node.data !== '0x') add('warning', 'UNKNOWN_SELECTOR', `Selector ${node.selector} has no matching verified ABI in this review. A label from a signature database would not prove behavior.`);
     if (node.decodeBasis === 'selector_candidate') add('warning', 'SELECTOR_CANDIDATE', `Selector ${node.selector} was decoded from a 4byte signature candidate; the signature has not been matched to this target's bytecode or verified ABI.`);
@@ -77,7 +83,8 @@ export function classifyIntent(call) {
     if (method === 'approveHash') add('warning', 'SAFE_HASH_APPROVAL', 'Approves a 32-byte hash as this Safe owner. Resolve the hash to full transaction fields before trusting what it authorizes.');
     if (['transfer', 'transferFrom'].includes(method)) add('info', 'TOKEN_TRANSFER', `Token transfer intent: ${method}.`);
     if (method === 'cleanMapToken') add('warning', 'TOKEN_MAPPING_CHANGE', 'Token mapping cleanup can affect bridge lookups; verify the target contract and resulting state.');
-    if (method === 'multiSend') add('warning', 'MULTISEND_TARGET_UNVERIFIED', 'Inner calls are decoded from the bytes, but this tool has not verified that the target bytecode is the canonical Safe MultiSend contract.');
+    if (method === 'multiSend' && !library) add('warning', 'MULTISEND_TARGET_UNVERIFIED', 'Inner calls are decoded from the bytes, but the target is not a Safe MultiSend deployment known to this tool, so it may not run them as decoded.');
+    else if (method === 'multiSend' && library.status === 'address_match' && node.operation !== 1) add('warning', 'MULTISEND_TARGET_UNVERIFIED', `Inner calls are decoded from the bytes. The target has the address of ${libraryName}, but its code on this network was not checked in this review.`);
     if (method === 'multiSend' && node.children.length === 0) add('warning', 'EMPTY_BATCH', 'MultiSend decoded with no inner calls.');
     node.children.forEach((child, index) => walk(child, `${path}.${index + 1}`));
   };
@@ -389,6 +396,7 @@ export async function analyze(raw, network = 'eth', options = {}) {
     checks.push({ name: `Approved Safe hash ${approval.approvedHash}`, method: 'nested_approval', status: approval.status === 'mismatch' ? 'fail' : ['rpc_matched', 'matched_fields'].includes(approval.status) ? 'pass' : 'unavailable', detail: approval.reason ?? (approval.status === 'rpc_matched' ? 'Approved hash matches recovered transaction fields and the target contract getTransactionHash response through RPC. This does not certify the target code.' : approval.status === 'matched_fields' ? 'Approved hash matches recovered transaction fields locally; target contract hash was not confirmed through RPC.' : 'The approved transaction could not be fully checked.') });
     if (approval.status === 'mismatch') warnings.push(`Approved Safe hash ${approval.approvedHash} does not match the recovered transaction or target Safe contract. Do not sign.`);
   }
+  confirmSafeLibraries(call, targetChecks);
   const actions = summarizeCalls(call);
   const findings = classifyIntent(call);
   for (const target of targetChecks) {

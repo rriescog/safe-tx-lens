@@ -187,6 +187,18 @@ test('a queue row sums up a large batch instead of listing every call', async ()
   assert.match(page.evaluate('queueHtml(sample)'), /multicall with 29 calls, not named in this preview, open it to decode them ·/);
 });
 
+test('an official Safe MultiSend batch is shown as routine, any other delegatecall as a danger', () => {
+  const page = ui();
+  const call = { method: 'multiSend(bytes)', selector: '0x8d80ff0a', to: '0xA238CBeb142c10Ef7Ad8442C6D1f9E89e07e7761', value: '0', data: '0x8d80ff0a', operation: 1, args: [], children: [] };
+  page.context.sample = { ...call, library: { name: 'MultiSend', version: '1.3.0', status: 'code_match' } };
+  assert.match(page.evaluate('callHtml(sample)'), /<span class="pill info">Official Safe MultiSend 1\.3\.0<\/span>/);
+  assert.doesNotMatch(page.evaluate('callHtml(sample)'), /DELEGATECALL/);
+  for (const library of [undefined, { name: 'MultiSend', version: '1.3.0', status: 'address_match' }, { name: 'MultiSend', version: '1.3.0', status: 'code_mismatch' }]) {
+    page.context.sample = { ...call, library };
+    assert.match(page.evaluate('callHtml(sample)'), /<span class="pill delegatecall">DELEGATECALL<\/span>/);
+  }
+});
+
 test('an undeployed Safe URL shows a chain-specific explanation', () => {
   const page = ui();
   page.context.sample = { kind: 'queue', scope: 'pending', safe: '0x1111111111111111111111111111111111111111', network: 'kat', source: 'unavailable', availability: 'absent', reports: [], warnings: ['No contract is deployed on kat'] };
