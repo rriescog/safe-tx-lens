@@ -8,6 +8,9 @@ IMAGE_TAG=main
 SOURCE_REPO=rriescog/safe-tx-lens
 SIGNER_WORKFLOW=.github/workflows/ci-cd.yml
 SOURCE_REF=refs/heads/main
+# A copy of gh 2.68 or newer kept only for this deployer. Do not upgrade the
+# system gh for it: other services on the server may depend on that one.
+GH_BIN=/opt/safe-tx-lens-deploy/gh
 # The proof tool needs a GitHub login to start. Use a token with no
 # permissions: it only identifies the caller.
 GH_TOKEN_FILE=/etc/safe-tx-lens/github-token

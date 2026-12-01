@@ -17,6 +17,9 @@ conf="${1:-/etc/safe-tx-lens/pull-deploy.conf}"
 HEALTH_SERVICE="${HEALTH_SERVICE:-app}"
 HEALTH_TIMEOUT="${HEALTH_TIMEOUT:-120}"
 CONFIG_IN_IMAGE="${CONFIG_IN_IMAGE:-/app/deploy}"
+# The server is shared: other services' CI uses the system gh. The deployer
+# takes its own copy from GH_BIN so the system one is never upgraded for it.
+GH_BIN="${GH_BIN:-gh}"
 
 log() { printf '%s %s\n' "$(date -u +%FT%TZ)" "$*"; }
 die() { log "ERROR: $*" >&2; exit 1; }
@@ -49,7 +52,7 @@ log "new image $image (running: ${current:-none})"
 # repository. GH_TOKEN_FILE may hold a token with no permissions at all.
 if [[ -n "${GH_TOKEN_FILE:-}" ]]; then GH_TOKEN="$(cat "$GH_TOKEN_FILE")"; export GH_TOKEN; fi
 verify_provenance() {
-  gh attestation verify "oci://$image" \
+  "$GH_BIN" attestation verify "oci://$image" \
     --bundle-from-oci \
     --repo "$SOURCE_REPO" \
     --signer-workflow "$SOURCE_REPO/$SIGNER_WORKFLOW" \

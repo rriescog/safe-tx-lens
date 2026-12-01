@@ -38,12 +38,12 @@ The goal is that GitHub holds no credential for the server. The workflow publish
 
 1. **Publish the proof.** The `publish` job signs build provenance with `actions/attest` and stores it beside the image. The image also carries `deploy/compose*.yaml` and `deploy/Caddyfile` under `/app/deploy`.
 2. **Install the deployer on the server**, as root, once:
-   - `gh` 2.68 or newer (it provides `gh attestation verify --source-ref`).
+   - `gh` 2.68 or newer (it provides `gh attestation verify --source-ref`) as a separate binary at `/opt/safe-tx-lens-deploy/gh`, named in `GH_BIN`. Leave the system `gh` alone: this server is shared and other services' CI runs on it and uses that binary.
    - `deploy/pull-deploy.sh` as `/usr/local/sbin/safe-tx-lens-pull-deploy`, mode `0755`, owned by root.
    - `/etc/safe-tx-lens/pull-deploy.conf` from `deploy/pull-deploy.conf.example`, owned by root, readable by the deploy user.
    - `/etc/safe-tx-lens/github-token`: a GitHub token with no permissions, readable by the deploy user. The proof tool will not start without a login.
    - `deploy/systemd/*` into `/etc/systemd/system`, then `systemctl enable --now safe-tx-lens-deploy.timer`.
-3. **Remove the SSH path:** delete the `deploy` job, the `DEPLOY_SSH_KEY`, `DEPLOY_KNOWN_HOSTS` and `GHCR_READ_TOKEN` secrets, and the CI key from the deploy user's `authorized_keys`.
+3. **Remove the SSH path:** delete the `deploy` job, the `DEPLOY_SSH_KEY`, `DEPLOY_KNOWN_HOSTS` and `GHCR_READ_TOKEN` secrets, and the CI key from the deploy user's `authorized_keys`. Run `docker logout ghcr.io` as the deploy user first: the image is public, and a stored login that has been revoked makes pulls fail instead of falling back to anonymous access. Nothing in these steps touches other users, other Compose projects, the system `gh`, or SSH settings.
 
 What the deployer does on each run: resolve the digest behind the `main` tag; stop if it is already running; verify provenance against the repository, workflow file and branch named in the configuration; pull by digest; take the Compose files and Caddyfile from inside the image and validate them; switch; wait for the app's health check; restore the previous version and remember the rejected digest if the new one does not become healthy. `journalctl -u safe-tx-lens-deploy` shows each decision.
 
