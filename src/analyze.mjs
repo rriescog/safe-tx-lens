@@ -8,7 +8,7 @@ import { fetchTransaction, safeGet } from './safe-api.mjs';
 import { localCredentials } from './tenderly-storage.mjs';
 import { inspectTargetCode, proxyImplementationAt } from './target-code.mjs';
 import { enrichTokenCalls } from './token-metadata.mjs';
-import { readJsonResponse } from './response-boundary.mjs';
+import { readJsonResponse, readJsonResponseWithout } from './response-boundary.mjs';
 
 const ZERO = '0x0000000000000000000000000000000000000000';
 const SAFE_TYPES = { SafeTx: [
@@ -222,6 +222,8 @@ function collectSignatures(tx, threshold) {
   return `0x${ordered.slice(0, threshold).map(c => c.signature.slice(2)).join('')}`;
 }
 
+const SIMULATION_UNUSED = [['contracts'], ['generated_access_list'], ['transaction', 'call_trace'], ['transaction', 'transaction_info', 'call_trace', 'calls'], ['transaction', 'transaction_info', 'stack_trace'], ['simulation', 'input']];
+
 async function simulate(tx, network, safeInfo, options) {
   // Credentials stay server-side. The same local config loader serves CLI, UI, and MCP.
   const credentials = await localCredentials();
@@ -276,7 +278,10 @@ async function simulate(tx, network, safeInfo, options) {
     signal: AbortSignal.timeout(30000),
   });
   if (!response.ok) return { unavailable: `Tenderly API returned ${response.status}` };
-  const result = await readJsonResponse(response, 16_000_000);
+  // A large batch returns tens of megabytes, almost all of it contract source
+  // and the per-call trace. Neither is read below, so both are dropped while
+  // the response streams in.
+  const result = await readJsonResponseWithout(response, { keepBytes: 16_000_000, streamBytes: 200_000_000, skip: SIMULATION_UNUSED });
   const transaction = result.transaction ?? {};
   const info = transaction.transaction_info ?? {};
   const storageDiffs = [];
