@@ -1271,3 +1271,34 @@ test('the phone menu panel spans the header instead of opening off the left edge
     assert.match(css, /@media \(max-width:600px\)\{\.lp-nav\{position:relative\}\.lp-nav \.lp-menu\{position:static;margin-left:auto\}\.lp-nav \.lp-menu nav\{left:0;right:0;min-width:0/, skin);
   }
 });
+
+test('the browser check runs once, is reused, and is renewed when the server stops accepting the pass', async () => {
+  const block = source.slice(source.indexOf('// Browser check (Cloudflare Turnstile)'), source.indexOf('async function inspect({'));
+  assert.ok(block.length > 500);
+  const calls = [];
+  let rendered = 0;
+  let serverAccepts = 'pass-1';
+  const context = vm.createContext({
+    document: { body: { dataset: { turnstileSitekey: 'site-key' } }, getElementById: () => ({}) },
+    status: {}, setTimeout, clearTimeout, Date, Promise, Object, Error, JSON,
+    networkFailure: error => error, readServiceFailure: async response => new Error(`HTTP ${response.status}`),
+    window: { turnstile: { render: (_slot, options) => { rendered += 1; assert.equal(options.sitekey, 'site-key'); assert.equal(options.appearance, 'interaction-only'); queueMicrotask(() => options.callback(`token-${rendered}`)); return rendered; }, remove: () => {} } },
+    fetch: async (url, options) => {
+      calls.push([url, options.headers['X-Human-Pass'] ?? JSON.parse(options.body).token]);
+      if (url === '/api/human') return { ok: true, status: 200, json: async () => ({ pass: `pass-${rendered}`, expiresInSeconds: 7200 }) };
+      const ok = options.headers['X-Human-Pass'] === serverAccepts;
+      const body = ok ? { kind: 'report' } : { code: 'HUMAN_CHECK_REQUIRED' };
+      return { ok, status: ok ? 200 : 403, json: async () => body, clone() { return this; } };
+    },
+  });
+  vm.runInContext(`${block}; globalThis.postInspect = postInspect;`, context);
+  assert.equal((await context.postInspect({ input: 'a' })).status, 200);
+  assert.equal((await context.postInspect({ input: 'b' })).status, 200);
+  assert.equal(rendered, 1, 'one check serves several reviews');
+  serverAccepts = 'pass-2'; // the server restarted or the visitor changed network
+  assert.equal((await context.postInspect({ input: 'c' })).status, 200);
+  assert.deepEqual(calls, [['/api/human', 'token-1'], ['/api/inspect', 'pass-1'], ['/api/inspect', 'pass-1'], ['/api/inspect', 'pass-1'], ['/api/human', 'token-2'], ['/api/inspect', 'pass-2']]);
+  // A blocked Cloudflare script is explained instead of failing silently.
+  context.window.turnstile = undefined; serverAccepts = 'pass-3';
+  await assert.rejects(context.postInspect({ input: 'd' }).then(async r => { if (r.status === 403) throw new Error('still blocked'); }), /still blocked|challenges\.cloudflare\.com/);
+});

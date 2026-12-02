@@ -36,6 +36,7 @@ test('production configuration inventory names every Compose and deployment sett
     readFile(new URL('../deploy/compose.tenderly.yaml', import.meta.url), 'utf8'),
     readFile(new URL('../deploy/compose.etherscan.yaml', import.meta.url), 'utf8'),
     readFile(new URL('../deploy/compose.oklink.yaml', import.meta.url), 'utf8'),
+    readFile(new URL('../deploy/compose.turnstile.yaml', import.meta.url), 'utf8'),
     readFile(new URL('../.github/workflows/ci-cd.yml', import.meta.url), 'utf8'),
   ]);
   const workflow = configs.pop();
@@ -44,7 +45,7 @@ test('production configuration inventory names every Compose and deployment sett
   for (const name of variableNames) assert.match(env, new RegExp(`^${name}=`, 'm'));
   const repoSettings = [...workflow.matchAll(/\$\{\{\s*(?:vars|secrets)\.([A-Z][A-Z0-9_]*)\s*\}\}/g)].map(match => match[1]);
   for (const name of repoSettings) assert.match(env, new RegExp(`\\b${name}\\b`));
-  for (const name of ['SAFE_API_KEY_FILE', 'TENDERLY_ACCESS_KEY_FILE', 'ETHERSCAN_API_KEY_FILE', 'OKLINK_API_KEY_FILE']) assert.match(env, new RegExp(`\\b${name}\\b`));
+  for (const name of ['SAFE_API_KEY_FILE', 'TENDERLY_ACCESS_KEY_FILE', 'ETHERSCAN_API_KEY_FILE', 'OKLINK_API_KEY_FILE', 'TURNSTILE_SECRET_KEY_FILE']) assert.match(env, new RegExp(`\\b${name}\\b`));
 });
 
 test('offline Safe hashes and call decoding work on every named chain without spending API quota', async () => {
