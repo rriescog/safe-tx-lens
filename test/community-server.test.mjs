@@ -229,3 +229,75 @@ test('limit messages name the limit and a human reset time', async () => {
   assert.equal(formatWait(3 * 86400), '3 days');
   assert.equal(formatWait(0), '1 s');
 });
+
+test('with Turnstile configured, the browser API needs a pass and the hosted MCP does not', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'safe-community-server-'));
+  const seen = [];
+  let outage = false;
+  const turnstileFetch = async (url, options) => {
+    if (outage) throw new Error('unreachable');
+    seen.push({ url, body: Object.fromEntries(options.body) });
+    return Response.json({ success: options.body.get('response') === 'good-token', hostname: new URL(origin).hostname });
+  };
+  const config = { port: 0, publicOrigin: origin, communityMode: true, communityQuotaFile: join(directory, 'quota.json'), turnstileFetch };
+  await assert.rejects(serve({ ...config, credentialReader: async () => ({ SAFE_API_KEY: 'test-key', TURNSTILE_SITE_KEY: '1x00000000000000000000AA' }) }), /both TURNSTILE_SITE_KEY and TURNSTILE_SECRET_KEY/);
+  const server = await serve({ ...config, credentialReader: async () => ({ SAFE_API_KEY: 'test-key', TURNSTILE_SITE_KEY: '1x00000000000000000000AA', TURNSTILE_SECRET_KEY: 'test-turnstile-secret' }) });
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const post = (path, data, headers = {}) => fetch(base + path, { method: 'POST', headers: { 'content-type': 'application/json', origin, 'x-client-ip': '203.0.113.1', ...headers }, body: JSON.stringify(data) });
+  try {
+    const page = await fetch(base);
+    const html = await page.text();
+    assert.match(html, /data-turnstile-sitekey="1x00000000000000000000AA"/);
+    assert.match(html, /<script src="https:\/\/challenges\.cloudflare\.com\/turnstile\/v0\/api\.js\?render=explicit" defer><\/script>/);
+    assert.match(html, /Cloudflare Turnstile checks that a browser is asking/);
+    assert.doesNotMatch(html, /test-turnstile-secret/);
+    assert.match(page.headers.get('content-security-policy'), /script-src 'self' https:\/\/challenges\.cloudflare\.com; frame-src https:\/\/challenges\.cloudflare\.com;/);
+    assert.doesNotMatch((await fetch(`${base}/web/app.js`)).headers.get('content-security-policy'), /cloudflare/);
+
+    const blocked = await post('/api/inspect', { input: plan, network: 'eth' });
+    assert.equal(blocked.status, 403);
+    assert.equal((await blocked.json()).code, 'HUMAN_CHECK_REQUIRED');
+    const rejected = await post('/api/human', { token: 'bad-token' });
+    assert.equal(rejected.status, 403);
+    assert.equal((await rejected.json()).code, 'HUMAN_CHECK_FAILED');
+    assert.equal((await post('/api/human', { token: 'good-token' }, { origin: 'https://evil.example' })).status, 403);
+
+    const granted = await post('/api/human', { token: 'good-token' });
+    assert.equal(granted.status, 200);
+    const { pass, expiresInSeconds } = await granted.json();
+    assert.equal(expiresInSeconds, 7200);
+    assert.deepEqual(seen.at(-1), { url: 'https://challenges.cloudflare.com/turnstile/v0/siteverify', body: { secret: 'test-turnstile-secret', response: 'good-token' } });
+    assert.equal((await post('/api/inspect', { input: plan, network: 'eth' }, { 'x-human-pass': pass })).status, 200);
+    // A pass is bound to the address it was issued to and cannot be edited.
+    assert.equal((await post('/api/inspect', { input: plan, network: 'eth' }, { 'x-human-pass': pass, 'x-client-ip': '203.0.113.9' })).status, 403);
+    assert.equal((await post('/api/inspect', { input: plan, network: 'eth' }, { 'x-human-pass': pass.replace(/^\d+/, digits => String(Number(digits) + 9999)) })).status, 403);
+
+    // Machine clients keep working: the hosted MCP has no browser to check.
+    const mcpCall = await post('/mcp', { jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'inspect_json', arguments: { transaction: plan, network: 'eth' } } }, { 'x-client-ip': '203.0.113.3' });
+    assert.equal(mcpCall.status, 200);
+
+    // Cloudflare unreachable: visitors are let through instead of locked out.
+    outage = true;
+    const duringOutage = await post('/api/human', { token: 'any-token' }, { 'x-client-ip': '203.0.113.5' });
+    assert.equal(duringOutage.status, 200);
+    assert.equal((await post('/api/inspect', { input: plan, network: 'eth' }, { 'x-human-pass': (await duringOutage.json()).pass, 'x-client-ip': '203.0.113.5' })).status, 200);
+  } finally {
+    await new Promise((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+test('without Turnstile keys the page and the API are unchanged', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'safe-community-server-'));
+  const server = await serve({ port: 0, publicOrigin: origin, communityMode: true, communityQuotaFile: join(directory, 'quota.json'), credentialReader: async () => ({ SAFE_API_KEY: 'test-key' }) });
+  const base = `http://127.0.0.1:${server.address().port}`;
+  try {
+    const page = await fetch(base);
+    assert.doesNotMatch(await page.text(), /turnstile|challenges\.cloudflare/i);
+    assert.doesNotMatch(page.headers.get('content-security-policy'), /cloudflare/);
+    assert.equal((await fetch(`${base}/api/human`, { method: 'POST', headers: { 'content-type': 'application/json', origin, 'x-client-ip': '203.0.113.1' }, body: '{"token":"x"}' })).status, 404);
+  } finally {
+    await new Promise((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
+    await rm(directory, { recursive: true, force: true });
+  }
+});

@@ -1,0 +1,10 @@
+services:
+  app:
+    environment:
+      TURNSTILE_SITE_KEY: ${TURNSTILE_SITE_KEY:?Set TURNSTILE_SITE_KEY}
+      TURNSTILE_SECRET_KEY_FILE: /run/secrets/turnstile_secret_key
+    secrets:
+      - turnstile_secret_key
+secrets:
+  turnstile_secret_key:
+    file: ./turnstile-secret-key

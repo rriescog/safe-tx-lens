@@ -9,3 +9,4 @@ deploy/oklink-api-key
 reports/
 coverage/
 .nyc_output/
+deploy/turnstile-secret-key

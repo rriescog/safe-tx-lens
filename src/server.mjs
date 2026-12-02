@@ -15,8 +15,13 @@ import { validateInspectionRequest } from './input-boundary.mjs';
 import { CHAINS } from './chains.mjs';
 import { publicSupportConfig } from './support.mjs';
 import { randomUUID } from 'node:crypto';
+import { humanCheck } from './human-check.mjs';
 
 const htmlPath = fileURLToPath(new URL('../web/index.html', import.meta.url));
+
+// Only the page that shows the browser check may load Cloudflare's script and
+// frame. Every other response keeps the self-only policy.
+const HUMAN_CHECK_CSP = "default-src 'self'; style-src 'self'; script-src 'self' https://challenges.cloudflare.com; frame-src https://challenges.cloudflare.com; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'";
 
 function reply(res, status, data, type = 'application/json', extraHeaders = {}) {
   res.writeHead(status, { 'Content-Type': `${type}; charset=utf-8`, 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', 'Content-Security-Policy': "default-src 'self'; style-src 'self'; script-src 'self'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'", ...extraHeaders });
@@ -99,12 +104,13 @@ function errorPage(incidentId) {
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Page unavailable · Safe Tx Lens</title><link rel="stylesheet" href="/web/style.css"></head><body><header class="masthead"><div class="brand"><span class="mark" aria-hidden="true">◎</span><span>Safe Tx Lens</span></div></header><main class="error-page"><p class="kicker">We are sorry</p><h1>Something went wrong.</h1><p>We could not open this page. We recorded the issue so we can improve the service. Your transaction data was not included in this notice.</p><p class="meta">Reference: <code>${incidentId}</code></p><a href="/">Open the inspector</a></main></body></html>`;
 }
 
-export async function serve({ port = 4173, rpcUrl, publicMode = false, communityMode = false, publicOrigin, quotaFile = '/data/public-quota.json', dailyLimit = 5, communityQuotaFile = '/data/community-quota.json', communityDailyUnits = 600, communityMonthlyUnits = 10000, communityClientDailyRequests = 20, communitySimulationClientDaily = 3, communitySimulationMonthly = 100, usageFile, credentialReader = localCredentials, inspectionResolver = resolve, incidentReporter = event => console.error(JSON.stringify(event)) } = {}) {
+export async function serve({ port = 4173, rpcUrl, publicMode = false, communityMode = false, publicOrigin, quotaFile = '/data/public-quota.json', dailyLimit = 5, communityQuotaFile = '/data/community-quota.json', communityDailyUnits = 600, communityMonthlyUnits = 10000, communityClientDailyRequests = 20, communitySimulationClientDaily = 3, communitySimulationMonthly = 100, usageFile, credentialReader = localCredentials, inspectionResolver = resolve, turnstileFetch = fetch, incidentReporter = event => console.error(JSON.stringify(event)) } = {}) {
   if (!Number.isInteger(port) || port < 0 || port > 65535) throw new Error('Invalid port');
   if (publicMode && communityMode) throw new Error('Choose public demo or community mode');
   const publicFacing = publicMode || communityMode;
   const supportConfig = publicSupportConfig();
   let simulationEnabled = false;
+  let human = null;
   if (publicFacing) {
     let origin;
     try { origin = new URL(publicOrigin); } catch { throw new Error('Public mode needs one HTTPS origin'); }
@@ -115,6 +121,10 @@ export async function serve({ port = 4173, rpcUrl, publicMode = false, community
     if (communityMode && !credentials.SAFE_API_KEY) throw new Error('Community mode requires a dedicated Safe API key');
     if (communityMode && (credentials.TENDERLY_MONITOR_ENV_FILE || credentials.RPC_URL || Object.entries(credentials).some(([name, value]) => name.startsWith('RPC_URL_') && value))) throw new Error('Community mode refuses monitor and private RPC configuration');
     simulationEnabled = Boolean(communityMode && credentials.TENDERLY_ACCESS_KEY && credentials.TENDERLY_ACCOUNT && credentials.TENDERLY_PROJECT);
+    // The browser check is optional, but half a configuration is a mistake:
+    // a site key without its secret would lock every visitor out.
+    if (Boolean(credentials.TURNSTILE_SITE_KEY) !== Boolean(credentials.TURNSTILE_SECRET_KEY)) throw new Error('Turnstile needs both TURNSTILE_SITE_KEY and TURNSTILE_SECRET_KEY');
+    if (communityMode && credentials.TURNSTILE_SITE_KEY) human = humanCheck({ siteKey: credentials.TURNSTILE_SITE_KEY, secret: credentials.TURNSTILE_SECRET_KEY, hostname: origin.hostname, fetcher: turnstileFetch });
   }
   const quota = publicMode ? publicQuota({ file: quotaFile, dailyLimit }) : null;
   const community = communityMode ? communityQuota({ file: communityQuotaFile, dailyUnits: communityDailyUnits, monthlyUnits: communityMonthlyUnits, clientDailyRequests: communityClientDailyRequests, simulationClientDaily: communitySimulationClientDaily, simulationMonthly: communitySimulationMonthly }) : null;
@@ -136,6 +146,11 @@ export async function serve({ port = 4173, rpcUrl, publicMode = false, community
     // Hiding them after load still exposes them in page source and before JS runs.
     html = html.replace(/<div class="watch-control">[\s\S]*?<\/div>/, '<div class="watch-control" hidden><input id="watch" type="checkbox" disabled></div>');
     html = html.replace(/<p class="local-note">[\s\S]*?<\/p>/, '<p class="local-note">Public read-only service. Requests are limited.</p>');
+    if (human) {
+      html = html.replace('<body ', `<body data-turnstile-sitekey="${human.siteKey}" `);
+      html = html.replace('<script src="/web/app.js" defer></script>', '<script src="https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit" defer></script>\n  <script src="/web/app.js" defer></script>');
+      html = html.replace('<div class="usage-figures" id="usage-figures" hidden>', '<p class="lp-sub">Before your first review, Cloudflare Turnstile checks that a browser is asking and not a bot; it usually needs no click. The check runs in a Cloudflare frame, which sees your browser and IP address as Cloudflare already does to deliver this site. This service receives only a yes or no and stores neither.</p>\n    <div class="usage-figures" id="usage-figures" hidden>');
+    }
     if (publicMode) {
       html = html.replace('<option value="auto">Auto-detect across supported networks</option>', '');
       html = html.replace('<option value="both">Both (20 of each)</option>', '');
@@ -161,7 +176,7 @@ export async function serve({ port = 4173, rpcUrl, publicMode = false, community
     if (req.method === 'GET' && req.url === '/api/network-examples') return reply(res, 200, await readFile(fileURLToPath(new URL('../web/network-examples.json', import.meta.url)), 'utf8'), 'application/json');
     // Query strings identify a UI deep link, not a different route. Keep the
     // root page available for /?hash=... and even an empty trailing ?.
-    if (req.method === 'GET' && new URL(req.url ?? '/', 'http://localhost').pathname === '/') { if (!headOnly) usage?.count('pageLoads'); return reply(res, 200, html, 'text/html'); }
+    if (req.method === 'GET' && new URL(req.url ?? '/', 'http://localhost').pathname === '/') { if (!headOnly) usage?.count('pageLoads'); return reply(res, 200, html, 'text/html', human ? { 'Content-Security-Policy': HUMAN_CHECK_CSP } : {}); }
     if (req.method === 'GET' && req.url === '/web/app.js') return reply(res, 200, await readFile(fileURLToPath(new URL('../web/app.js', import.meta.url)), 'utf8'), 'text/javascript');
     if (req.method === 'GET' && req.url === '/web/vendor/cytoscape.min.js') return reply(res, 200, await readFile(fileURLToPath(new URL('../node_modules/cytoscape/dist/cytoscape.min.js', import.meta.url)), 'utf8'), 'text/javascript');
     // Skins, the design switch, the decorative 3D heroes and bundled fonts.
@@ -176,6 +191,21 @@ export async function serve({ port = 4173, rpcUrl, publicMode = false, community
     if (icon && Object.hasOwn(CHAINS, icon[1])) return reply(res, 200, await readFile(fileURLToPath(new URL(`../web/assets/chains/${icon[1]}.png`, import.meta.url))), 'image/png');
     const brandIcon = req.method === 'GET' ? /^\/web\/assets\/chains\/(kat|xlayer)\.svg$/.exec(req.url ?? '') : null;
     if (brandIcon) return reply(res, 200, await readFile(fileURLToPath(new URL(`../web/assets/chains/${brandIcon[1]}.svg`, import.meta.url)), 'utf8'), 'image/svg+xml');
+    if (human && req.method === 'POST' && req.url === '/api/human') {
+      if (req.headers.origin !== publicOrigin) return reply(res, 403, { error: 'Browser requests require the configured origin' });
+      if (!req.headers['content-type']?.startsWith('application/json')) return reply(res, 415, { error: 'Expected application/json' });
+      const clientIp = req.headers['x-client-ip'];
+      if (typeof clientIp !== 'string' || !isIP(clientIp)) return reply(res, 403, { error: 'Trusted client identity unavailable' });
+      const ticket = community.takeControl(clientIp);
+      if (!ticket.allowed) return denied(res, ticket);
+      let token;
+      try { token = JSON.parse(await readBody(req, 8192))?.token; } catch { return reply(res, 400, { error: 'Invalid browser check request' }); }
+      const verdict = await human.verify(token);
+      if (verdict === 'rejected') return reply(res, 403, { error: 'The browser check did not pass. Reload the page and try again.', code: 'HUMAN_CHECK_FAILED' });
+      // Cloudflare being unreachable must not take the service down with it.
+      if (verdict === 'unavailable') recordIncident('human_check_unavailable', 200);
+      return reply(res, 200, human.issue(clientIp));
+    }
     if (req.method === 'POST' && req.url === '/api/inspect') {
       try {
         const origin = req.headers.origin;
@@ -202,6 +232,7 @@ export async function serve({ port = 4173, rpcUrl, publicMode = false, community
           if (!origin || origin !== publicOrigin) return reply(res, 403, { error: 'Browser requests require the configured origin' });
           const clientIp = req.headers['x-client-ip'];
           if (typeof clientIp !== 'string' || !isIP(clientIp)) return reply(res, 403, { error: 'Trusted client identity unavailable' });
+          if (human && !human.valid(req.headers['x-human-pass'], clientIp)) return reply(res, 403, { error: 'This browser has not passed the bot check yet. Reload the page and try again.', code: 'HUMAN_CHECK_REQUIRED' });
           if (payload.simulate && !simulationEnabled) return reply(res, 503, { error: 'Tenderly simulation is not configured for this service' });
           if (inputKind === 'safe' && payload.verifyTargets === true) return reply(res, 400, { error: 'Select one transaction before verifying target code' });
           const verifyTargets = singleTransaction || payload.verifyTargets === true;

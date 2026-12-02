@@ -952,11 +952,56 @@ function networkFailure(error) {
   return Object.assign(new Error(`Your browser could not connect to safetxlens.org (${error?.message || 'network error'}). Check your connection. A VPN, company firewall or content filter may be blocking this site; it is a new domain, which some filters block by default.`), { code: 'NETWORK_UNREACHABLE' });
 }
 const FAILURE_TITLES = {
+  HUMAN_CHECK_FAILED: 'The bot check did not pass', HUMAN_CHECK_REQUIRED: 'The bot check did not pass',
   ip_daily: 'Your daily request limit is used up', ip_minute: 'Too many requests in a short time', service_daily: 'Daily service capacity reached',
   service_monthly: 'Monthly service capacity reached', busy: 'The service is busy', EDGE_RATE_LIMITED: 'Rate limited before reaching the service',
   EDGE_BLOCKED: 'Blocked before reaching the service', ORIGIN_UNAVAILABLE: 'The service is not responding', NETWORK_UNREACHABLE: 'Could not reach safetxlens.org',
   UPSTREAM_LIMITED: 'The transaction source is at its request limit', SERVICE_BUSY: 'The service is busy',
 };
+// Browser check (Cloudflare Turnstile). Present only when the server enabled
+// it. One check yields a pass kept in memory for this tab; nothing is stored.
+const turnstileSiteKey = document.body.dataset.turnstileSitekey || '';
+let humanPass = null;
+let humanPassPending = null;
+function humanCheckFailure(message) { return Object.assign(new Error(message), { code: 'HUMAN_CHECK_FAILED' }); }
+function turnstileToken() {
+  return new Promise((accept, reject) => {
+    if (!window.turnstile) return reject(humanCheckFailure('The bot check could not load from challenges.cloudflare.com. An ad blocker, VPN or company filter may be blocking it. Allow that address and reload the page.'));
+    let slot = document.getElementById('human-check');
+    if (!slot) { slot = document.createElement('div'); slot.id = 'human-check'; status.after(slot); }
+    let id = null;
+    const finish = (settle, value) => { clearTimeout(timer); try { if (id !== null) window.turnstile.remove(id); } catch {} settle(value); };
+    const timer = setTimeout(() => finish(reject, humanCheckFailure('The bot check did not finish in time. Reload the page and try again.')), 90000);
+    id = window.turnstile.render(slot, {
+      sitekey: turnstileSiteKey, appearance: 'interaction-only',
+      callback: token => finish(accept, token),
+      'error-callback': code => { finish(reject, humanCheckFailure(`The bot check failed (Cloudflare code ${code ?? 'unknown'}). Reload the page and try again.`)); return true; },
+    });
+  });
+}
+function ensureHumanPass() {
+  if (humanPass && Date.now() < humanPass.expires) return Promise.resolve(humanPass.value);
+  humanPassPending ??= (async () => {
+    const token = await turnstileToken();
+    const response = await fetch('/api/human', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token }) }).catch(error => { throw networkFailure(error); });
+    if (!response.ok) throw await readServiceFailure(response);
+    const granted = await response.json();
+    humanPass = { value: granted.pass, expires: Date.now() + (granted.expiresInSeconds - 60) * 1000 };
+    return humanPass.value;
+  })().finally(() => { humanPassPending = null; });
+  return humanPassPending;
+}
+// Every review request goes through here. A pass the server no longer accepts
+// (restart, changed IP address) is renewed once, without bothering the user.
+async function postInspect(payload) {
+  for (let attempt = 0; ; attempt += 1) {
+    const headers = { 'Content-Type': 'application/json' };
+    if (turnstileSiteKey) headers['X-Human-Pass'] = await ensureHumanPass();
+    const response = await fetch('/api/inspect', { method: 'POST', headers, body: JSON.stringify(payload) }).catch(error => { throw networkFailure(error); });
+    if (turnstileSiteKey && attempt === 0 && response.status === 403 && (await response.clone().json().catch(() => null))?.code === 'HUMAN_CHECK_REQUIRED') { humanPass = null; continue; }
+    return response;
+  }
+}
 async function inspect({ silent = false, overrideInput = null, overrideNetwork = null, simulate = false, verifyTargets = !publicMode && (!communityMode || ['hash', 'json'].includes(selectedInputMode())), retryTargets = false } = {}) {
   const selectedInput = overrideInput ?? importedJson ?? input.value.trim();
   const previousTargetChecks = retryTargets ? activeReportTargetChecks : null;
@@ -967,7 +1012,7 @@ async function inspect({ silent = false, overrideInput = null, overrideNetwork =
   if (!silent) { submit.disabled = true; status.textContent = simulate ? 'Simulating Safe execution and measuring state changes…' : 'Inspecting Safe data and recalculating hashes…'; }
   try {
     const isJson = selectedInputMode() === 'json';
-    const response = await fetch('/api/inspect', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ input: selectedInput, network: overrideNetwork ?? selectedNetwork(), scope: scope.value, simulate, verifyTargets, decodeCandidates: true, safeAddress: isJson ? safeAddress.value.trim() || undefined : undefined, safeHash: isJson ? safeHash.value.trim() || undefined : undefined }) }).catch(error => { throw networkFailure(error); });
+    const response = await postInspect({ input: selectedInput, network: overrideNetwork ?? selectedNetwork(), scope: scope.value, simulate, verifyTargets, decodeCandidates: true, safeAddress: isJson ? safeAddress.value.trim() || undefined : undefined, safeHash: isJson ? safeHash.value.trim() || undefined : undefined });
     if (!response.ok) throw await readServiceFailure(response);
     const result = await response.json().catch(() => null);
     if (!result) throw Object.assign(new Error('The service returned an unreadable response. Please retry.'), { code: 'SERVICE_ERROR' });
@@ -986,7 +1031,7 @@ async function inspect({ silent = false, overrideInput = null, overrideNetwork =
         if (disappeared.length) {
           const hash = disappeared[0];
           try {
-            const finalResponse = await fetch('/api/inspect', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ input: hash, network: result.network, scope: scope.value }) });
+            const finalResponse = await postInspect({ input: hash, network: result.network, scope: scope.value });
             if (finalResponse.ok) {
               const finalReport = await finalResponse.json();
               const label = finalReport.transaction.isExecuted ? lifecycleStatus(finalReport).label : 'No longer pending';
