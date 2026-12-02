@@ -1128,3 +1128,7 @@ jsonDrop.addEventListener('drop', event => {
   if (event.dataTransfer?.files?.length !== 1) { status.textContent = 'Choose exactly one JSON file'; return; }
   importJsonFile(event.dataTransfer.files[0]);
 });
+// Ask for the browser check as soon as the page is ready, so the first review
+// does not wait for it. A failure here stays silent: the review asks again and
+// explains what went wrong.
+if (turnstileSiteKey) ensureHumanPass().catch(() => {});
