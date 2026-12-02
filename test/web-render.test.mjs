@@ -1298,6 +1298,8 @@ test('the browser check runs once, is reused, and is renewed when the server sto
   serverAccepts = 'pass-2'; // the server restarted or the visitor changed network
   assert.equal((await context.postInspect({ input: 'c' })).status, 200);
   assert.deepEqual(calls, [['/api/human', 'token-1'], ['/api/inspect', 'pass-1'], ['/api/inspect', 'pass-1'], ['/api/inspect', 'pass-1'], ['/api/human', 'token-2'], ['/api/inspect', 'pass-2']]);
+  // The page asks for the check on load, quietly, so the first review does not wait.
+  assert.match(source, /\nif \(turnstileSiteKey\) ensureHumanPass\(\)\.catch\(\(\) => \{\}\);\n/);
   // A blocked Cloudflare script is explained instead of failing silently.
   context.window.turnstile = undefined; serverAccepts = 'pass-3';
   await assert.rejects(context.postInspect({ input: 'd' }).then(async r => { if (r.status === 403) throw new Error('still blocked'); }), /still blocked|challenges\.cloudflare\.com/);
