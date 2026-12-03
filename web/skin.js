@@ -1,4 +1,4 @@
-// Design switch (retro by default) and the small landing-page behaviours.
+// Design switch (modern by default, with a dark or light background) and the small landing-page behaviours.
 // The choice is kept in this browser's localStorage only; nothing is sent
 // to the server. Loaded synchronously after the two skin stylesheets so the
 // right one applies before first paint.
@@ -10,7 +10,10 @@
     root.dataset.skin = skin;
     SKINS.forEach(function (name) { var link = document.getElementById('skin-' + name); if (link) link.media = name === skin ? 'all' : 'not all'; });
   }
-  apply(stored() || 'retro');
+  apply(stored() || 'modern');
+  // Background of the modern design. Dark unless this browser chose light.
+  function storedTheme() { try { return localStorage.getItem('theme') === 'light' ? 'light' : 'dark'; } catch (error) { return 'dark'; } }
+  root.dataset.theme = storedTheme();
 
   var loaded = {};
   function loadScript(src) {
@@ -52,6 +55,16 @@
       });
     });
     document.querySelectorAll('.lp-tabs').forEach(tabs);
+    var theme = document.getElementById('theme-toggle');
+    var showTheme = function () { if (theme) { var light = root.dataset.theme === 'light'; theme.setAttribute('aria-pressed', String(light)); theme.textContent = light ? 'Dark mode' : 'Light mode'; } };
+    showTheme();
+    if (theme) theme.addEventListener('click', function () {
+      root.dataset.theme = root.dataset.theme === 'light' ? 'dark' : 'light';
+      try { localStorage.setItem('theme', root.dataset.theme); } catch (error) {}
+      showTheme();
+      // Let the new colours apply before canvases re-read them.
+      requestAnimationFrame(function () { if (window.__heroRepaint) window.__heroRepaint(); document.dispatchEvent(new Event('skinchange')); window.dispatchEvent(new Event('resize')); });
+    });
     var scanlines = document.getElementById('scanlines');
     if (scanlines) scanlines.addEventListener('click', function () { var off = root.classList.toggle('lp-no-crt'); scanlines.setAttribute('aria-pressed', String(!off)); scanlines.textContent = 'Scanlines: ' + (off ? 'off' : 'on'); });
     document.addEventListener('click', function (event) {

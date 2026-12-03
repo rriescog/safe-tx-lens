@@ -21,13 +21,13 @@
   <meta name="twitter:title" content="Safe Tx Lens · Free independent tx review">
   <meta name="twitter:description" content="Check Safe transaction hashes, decoded calls, target code, and available effects at every stage.">
   <meta name="twitter:image" content="https://safetxlens.org/web/social-card.png">
-  <meta name="theme-color" content="#1F174F">
+  <meta name="theme-color" content="#100C24">
   <link rel="manifest" href="/manifest.webmanifest">
   <link rel="icon" type="image/png" sizes="192x192" href="/web/icons/icon-192.png">
   <link rel="apple-touch-icon" href="/web/icons/icon-192.png">
   <link rel="stylesheet" href="/web/style.css">
-  <link rel="stylesheet" href="/web/skins/retro.css" id="skin-retro">
-  <link rel="stylesheet" href="/web/skins/modern.css" id="skin-modern" media="not all">
+  <link rel="stylesheet" href="/web/skins/retro.css" id="skin-retro" media="not all">
+  <link rel="stylesheet" href="/web/skins/modern.css" id="skin-modern">
   <script src="/web/skin.js"></script>
 </head>
 <body>
@@ -37,7 +37,8 @@
         <a class="lp-brand" href="/" aria-label="Safe Tx Lens home"><i class="lp-mark" aria-hidden="true"></i><span>Safe Tx Lens</span><span class="lp-beta">Beta</span></a>
         <span class="lp-edition">Free independent tx review</span>
         <nav class="lp-primary-nav" aria-label="Main navigation"><ul><li><a href="#why">Why check</a></li><li><a href="#inspect-form">Check</a></li><li><a href="#how-it-works">How it works</a></li><li><a href="#networks">Networks</a></li><li><a href="#examples">Examples</a></li><li><a href="#use">Use it your way</a></li><li><a href="#community-support">Support</a></li><li><a href="https://github.com/rriescog/safe-tx-lens" target="_blank" rel="noopener noreferrer">GitHub</a></li></ul></nav>
-        <div class="lp-skin-switch" role="group" aria-label="Design"><button type="button" data-skin-pick="retro" aria-pressed="true">Retro</button><button type="button" data-skin-pick="modern" aria-pressed="false">Modern</button></div>
+        <div class="lp-skin-switch" role="group" aria-label="Design"><button type="button" data-skin-pick="modern" aria-pressed="true">Modern</button><button type="button" data-skin-pick="retro" aria-pressed="false">Retro</button></div>
+        <button type="button" class="lp-btn lp-btn-line lp-btn-sm lp-only-modern" id="theme-toggle" aria-pressed="false">Light mode</button>
         <button type="button" class="lp-btn lp-btn-line lp-btn-sm lp-only-retro" id="scanlines" aria-pressed="true">Scanlines: on</button>
         <button id="refresh-app" class="refresh-app lp-btn lp-btn-line lp-btn-sm" type="button" hidden aria-label="Refresh app">↻ Refresh</button><button id="install-app" class="install-app lp-btn lp-btn-line lp-btn-sm" type="button" hidden>Install app</button>
         <details class="lp-menu"><summary>Menu</summary><nav aria-label="Main navigation (mobile)"><a href="#why">Why check</a><a href="#inspect-form">Check</a><a href="#how-it-works">How it works</a><a href="#networks">Networks</a><a href="#examples">Examples</a><a href="#use">Use it your way</a><a href="#community-support">Support</a><a href="https://github.com/rriescog/safe-tx-lens" target="_blank" rel="noopener noreferrer">GitHub</a></nav></details>

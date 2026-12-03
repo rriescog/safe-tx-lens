@@ -283,7 +283,7 @@ export async function inspectTargetCode(call, network, { rpcUrl, provider, block
     const chain = await rpc.getNetwork();
     if (Number(chain.chainId) !== chainId(network)) throw new Error('RPC chain does not match the transaction network');
   } catch (error) {
-    return entries.map(entry => ({ address: entry.address, network, blockTag, selectors: [...entry.selectors], status: 'unavailable', reason: error.message }));
+    return entries.map(entry => ({ address: entry.address, network, blockTag, selectors: [...entry.selectors], status: 'unavailable', reason: error.shortMessage ?? error.message }));
   }
   // Public reviews spend their small lookup budget on undecoded calls first.
   // Retain skipped entries as unavailable so the report never claims that all

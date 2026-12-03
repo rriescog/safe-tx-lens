@@ -249,3 +249,13 @@ body{font-family:var(--font-body)}
 /* On a phone the header wraps and Menu can land on the left of the second row.
    Its panel then opened off the left edge. Here the panel spans the header. */
 @media (max-width:600px){.lp-nav{position:relative}.lp-nav .lp-menu{position:static;margin-left:auto}.lp-nav .lp-menu nav{left:0;right:0;min-width:0;z-index:10}}
+/* Light background, chosen with the header button. Every colour comes from these tokens, the hero included. */
+:root[data-theme="light"]{
+  color-scheme:light;
+  --bg:#F6F4FD; --surface:#FFFFFF; --surface-2:#ECE8FA; --fg:#1B1440; --muted:#5B5385; --line:#D5CEF0;
+  --accent:#6D4AE0; --accent-fg:#FFFFFF; --danger:#B4233A; --danger-bg:#FCE4E8; --ok:#0F7A4D; --ok-bg:#DDF5E9; --warn:#8A5A00; --warn-bg:#FDEFD0;
+  --hero-bg:#ECE8FA; --hero-rgb:236,232,250; --hero-fg:#1B1440; --hero-muted:#5B5385; --hero-accent:#6D4AE0; --hero-btn-fg:#FFFFFF; --hero-line:#CFC6EE;
+  --ink:#1B1440;--paper:#F6F4FD;--white:#FFFFFF;--blue:#6D4AE0;--blue-dark:#5535C4;--btn:#6D4AE0;--on-accent:#FFFFFF;--panel:#ECE8FA;--on-panel:#1B1440;--red:#B4233A;--red-bg:#FCE4E8;--amber:#8A5A00;--amber-bg:#FDEFD0;--green:#0F7A4D;--green-bg:#DDF5E9;
+}
+/* The background button stays in the header at every width; the other header buttons move into the menu. */
+.lp-nav > #theme-toggle.lp-btn{display:inline-flex;white-space:nowrap}
