@@ -160,3 +160,31 @@ test('a supplied EVM chain ID extends inspection beyond the named networks witho
   assert.throws(() => chainId('0'));
   assert.throws(() => chainId('9999999999999999'));
 });
+
+test('the new implementation of an upgrade is checked and an unverified one is a critical finding', async () => {
+  const ADMIN = '0x4444444444444444444444444444444444444444';
+  const PROXY = '0x5555555555555555555555555555555555555555';
+  const NEXT = '0x6666666666666666666666666666666666666666';
+  const abi = ['function upgradeAndCall(address proxy,address implementation,bytes data)'];
+  const data = new Interface(abi).encodeFunctionData('upgradeAndCall', [PROXY, NEXT, '0x']);
+  const provider = { getNetwork: async () => ({ chainId: 1n }), getCode: async () => '0x60016000', getStorage: async () => '0x' };
+  const verified = { runtimeMatch: 'exact_match', runtimeBytecode: { onchainBytecode: '0x60016000' }, abi };
+  const run = sourceLookup => analyze({ safe: SAFE, to: ADMIN, nonce: 1, value: '0', data, operation: 0 }, 'eth', { fetchState: false, verifyTargets: true, targetProvider: provider, sourceLookup });
+
+  const good = await run(async () => verified);
+  assert.deepEqual(good.upgradeChecks.map(item => [item.proxy, item.implementation, item.status]), [[PROXY, NEXT, 'verified']]);
+  assert.ok(!good.findings.some(finding => finding.code.startsWith('UPGRADE_IMPLEMENTATION')));
+  assert.ok(good.actions.some(action => action.label.endsWith('No call runs with this upgrade (data is empty)')), 'an empty data argument is spelled out');
+
+  // The ProxyAdmin is verified; only the contract the proxy would move to is not.
+  const bad = await run(async (_network, address) => address.toLowerCase() === NEXT.toLowerCase() ? null : verified);
+  assert.equal(bad.targetChecks[0].status, 'verified');
+  assert.notEqual(bad.upgradeChecks[0].status, 'verified');
+  const finding = bad.findings.find(item => item.code === 'UPGRADE_IMPLEMENTATION_UNVERIFIED');
+  assert.equal(finding?.severity, 'critical');
+  assert.match(finding.message, new RegExp(NEXT));
+
+  const empty = await analyze({ safe: SAFE, to: ADMIN, nonce: 1, value: '0', data, operation: 0 }, 'eth', { fetchState: false, verifyTargets: true, targetProvider: { ...provider, getCode: async address => address.toLowerCase() === NEXT.toLowerCase() ? '0x' : '0x60016000' }, sourceLookup: async () => verified });
+  assert.equal(empty.upgradeChecks[0].status, 'no_code');
+  assert.match(empty.findings.find(item => item.code === 'UPGRADE_IMPLEMENTATION_UNVERIFIED').message, /has no code/);
+});

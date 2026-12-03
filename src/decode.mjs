@@ -252,13 +252,15 @@ export async function enrichCandidateCalls(root, { lookup = lookupSelectorCandid
 
 export function summarizeCalls(root) {
   const actions = [];
+  // An upgrade can run one call in the same step. Empty data means it runs none.
+  const upgradeCall = (node, argument) => node.children.length ? ' and call initializer' : argument('data') === '0x' ? '. No call runs with this upgrade (data is empty)' : '';
   const visit = (node, path) => {
     const method = node.method?.split('(')[0] ?? null;
     const positions = { transfer: { to: 0, amount: 1 }, transferFrom: { from: 0, to: 1, amount: 2 }, approve: { spender: 0, amount: 1 }, updateImplementation: { newImplementation: 0 } };
     const argument = name => node.args?.find(item => item.name === name)?.value ?? node.args?.[positions[method]?.[name]]?.value;
     let label;
-    if (method === 'upgradeAndCall') label = `Upgrade proxy ${argument('proxy')} to implementation ${argument('implementation')}${node.children.length ? ' and call initializer' : ''}`;
-    else if (method === 'upgradeToAndCall') label = `Upgrade proxy ${node.to} to implementation ${argument('implementation')}${node.children.length ? ' and call initializer' : ''}`;
+    if (method === 'upgradeAndCall') label = `Upgrade proxy ${argument('proxy')} to implementation ${argument('implementation')}${upgradeCall(node, argument)}`;
+    else if (method === 'upgradeToAndCall') label = `Upgrade proxy ${node.to} to implementation ${argument('implementation')}${upgradeCall(node, argument)}`;
     else if (method === 'updateImplementation') label = `Update proxy implementation to ${argument('newImplementation')}`;
     else if (method === 'forceUnstake') label = `Force unstake validator #${argument('validatorId')}`;
     else if (method === 'forceUnstakePOL') label = `Force unstake POL validator #${argument('validatorId')}`;

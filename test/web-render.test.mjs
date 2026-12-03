@@ -951,7 +951,7 @@ test('web report renders transaction evidence, target verification, effects, and
   assert.match(html, /href="#evidence-checks"/);
   assert.match(html, /href="#target-code"|data-pending-action="verify"/);
   assert.match(html, /data-pending-action="simulate"/);
-  assert.match(html, /SAFE MULTISIG · eth/);
+  assert.match(html, /<strong>Ethereum<\/strong><span class="network-tag-id mono">chain ID 1<\/span><\/div><div class="safe-identity"><span>SAFE MULTISIG<\/span>/);
   assert.match(html, /https:\/\/app\.safe\.global\/home\?safe=eth%3A0x1111111111111111111111111111111111111111/);
   page.context.sample = { ...review, network: 'xlayer' };
   assert.match(page.evaluate('reportHtml(sample)'), /safe=okb%3A0x1111111111111111111111111111111111111111/);
@@ -1129,14 +1129,18 @@ test('every failed inspection says what stopped it and when to retry', async () 
   assert.equal(view.status, 'Could not reach safetxlens.org');
 });
 
-test('landing page obeys the strict CSP and offers both designs with retro first', async () => {
+test('landing page obeys the strict CSP and offers both designs with modern first', async () => {
   const html = await readFile(pathResolve('web/index.html'), 'utf8');
   assert.doesNotMatch(html, / style="/, 'inline styles are blocked by style-src self');
   assert.doesNotMatch(html, /<script(?![^>]*\bsrc=)[^>]*>/, 'inline scripts are blocked by script-src self');
   assert.doesNotMatch(html, /https?:\/\/(fonts\.|cdn|unpkg|cdnjs)/, 'no third-party asset hosts');
-  assert.match(html, /<link rel="stylesheet" href="\/web\/skins\/retro\.css" id="skin-retro">/);
-  assert.match(html, /<link rel="stylesheet" href="\/web\/skins\/modern\.css" id="skin-modern" media="not all">/);
-  assert.match(html, /data-skin-pick="retro" aria-pressed="true"[\s\S]*data-skin-pick="modern" aria-pressed="false"/);
+  assert.match(html, /<link rel="stylesheet" href="\/web\/skins\/retro\.css" id="skin-retro" media="not all">/);
+  assert.match(html, /<link rel="stylesheet" href="\/web\/skins\/modern\.css" id="skin-modern">/);
+  assert.match(html, /data-skin-pick="modern" aria-pressed="true"[\s\S]*data-skin-pick="retro" aria-pressed="false"/);
+  assert.match(html, /class="[^"]*lp-only-modern[^"]*" id="theme-toggle"/, 'the modern design offers a light background');
+  const skinSource = await readFile(pathResolve('web/skin.js'), 'utf8');
+  assert.match(skinSource, /apply\(stored\(\) \|\| 'modern'\)/);
+  assert.match(await readFile(pathResolve('web/skins/modern.css'), 'utf8'), /:root\[data-theme="light"\]\{\s*color-scheme:light;/);
   assert.match(html, /codex mcp add safe-tx-lens --url https:\/\/safetxlens\.org\/mcp/);
   assert.doesNotMatch(html, /Bybit|WazirX|Radiant/i, 'the story names attack patterns, not victims');
   assert.match(html, /A salted hash of your IP address, used only to apply the daily request limit/);
@@ -1173,7 +1177,9 @@ test('saved report file is self-contained and cannot be broken out of by transac
   const review = await analyze({ safe: '0x1111111111111111111111111111111111111111', to: '0x2222222222222222222222222222222222222222', nonce: '7', value: '0', data: '0x', operation: 0 }, 'eth', { fetchState: false });
   page.context.sample = { ...review, hash: `0x${'a'.repeat(64)}`, transaction: { ...review.transaction, data: '0x', origin: '</script><script>alert(1)</script>' } };
   const file = page.evaluate('exportReportHtml(sample, "body{color:red}</style>body{color:blue}", "retro", "2026-11-28T12:00:00.000Z")');
-  assert.match(file, /^<!doctype html><html lang="en" data-skin="retro">/);
+  assert.match(file, /^<!doctype html><html lang="en" data-skin="retro" data-theme="dark">/);
+  assert.match(page.evaluate('exportReportHtml(sample, "", "modern", "2026-11-28T12:00:00.000Z", "light")'), /^<!doctype html><html lang="en" data-skin="modern" data-theme="light">/);
+  assert.match(file, /<div class="network-tag"><span class="network-tag-label">Network<\/span><strong>Ethereum<\/strong><span class="network-tag-id mono">chain ID 1<\/span>/, 'the report names the network in full');
   assert.match(file, /Saved from Safe Tx Lens on 2026-11-28T12:00:00\.000Z/);
   assert.match(file, /It was built in your browser and was not stored by the service/);
   assert.match(file, /<script type="application\/json" id="report-data">/);

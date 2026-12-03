@@ -351,6 +351,8 @@ export async function analyze(raw, network = 'eth', options = {}) {
   // A batch can upgrade a proxy and then call a function that exists only in
   // the proposed new implementation. Check that new bytecode separately. It
   // remains conditional: calldata alone cannot prove the upgrade succeeded.
+  const upgradeChecks = [];
+  const upgradeFindings = [];
   if (options.verifyTargets) {
     const proposed = new Map();
     const visit = node => {
@@ -373,6 +375,35 @@ export async function analyze(raw, network = 'eth', options = {}) {
       const [planned] = await inspectTargetCode({ ...nodes[0], children: nodes.slice(1) }, network, { rpcUrl: options.rpcUrl, provider: options.targetProvider, blockTag: tx.isExecuted && Number.isInteger(tx.blockNumber) && tx.blockNumber > 0 ? tx.blockNumber - 1 : 'latest', sourceLookup: options.sourceLookup, maxTargets: 1 });
       target.plannedImplementation = next;
       target.plannedImplementationCode = planned;
+    }
+    // The contract a proxy is upgraded to is not a call target, so the target
+    // check above never reads it, yet it is the code the proxy will run next.
+    // Check each new implementation named by an upgrade call. Two per review
+    // keeps the public source-lookup budget small; the rest are reported as
+    // not checked instead of being left out.
+    const upgrades = new Map();
+    const collect = (node, path) => {
+      const name = node.method?.split('(')[0];
+      const next = name === 'upgradeAndCall' ? node.args?.[1]?.value : ['upgradeTo', 'upgradeToAndCall', 'updateImplementation'].includes(name) ? node.args?.[0]?.value : null;
+      const proxy = name === 'upgradeAndCall' ? node.args?.[0]?.value : node.to;
+      if (isAddress(next) && !upgrades.has(next.toLowerCase())) upgrades.set(next.toLowerCase(), { path, method: name, proxy: isAddress(proxy) ? getAddress(proxy) : null, implementation: getAddress(next) });
+      node.children?.forEach((child, index) => collect(child, `${path}.${index + 1}`));
+    };
+    collect(call, '1');
+    for (const [index, upgrade] of [...upgrades.values()].entries()) {
+      const known = targetChecks.find(target => target.address.toLowerCase() === upgrade.implementation.toLowerCase());
+      let code = known ?? null;
+      if (!code && index < 2) {
+        try { [code] = await inspectTargetCode({ to: upgrade.implementation, data: '0x', operation: 0, children: [] }, network, { rpcUrl: options.rpcUrl, provider: options.targetProvider, blockTag: tx.isExecuted && Number.isInteger(tx.blockNumber) && tx.blockNumber > 0 ? tx.blockNumber - 1 : 'latest', sourceLookup: options.sourceLookup, maxTargets: 1 }); }
+        catch (error) { code = { status: 'unavailable', reason: error.shortMessage ?? error.message }; }
+      }
+      code ??= { status: 'unavailable', reason: 'Automatic check limit reached; inspect this implementation separately' };
+      // Provider errors can carry the request URL; keep only the short cause.
+      const reason = code.reason ? String(code.reason).replace(/\s*\(request=[\s\S]*$/, '').slice(0, 200) : null;
+      upgradeChecks.push({ ...upgrade, status: code.status, reason });
+      if (['verified', 'verified_current'].includes(code.status)) continue;
+      if (code.status === 'unavailable') upgradeFindings.push({ severity: 'warning', code: 'UPGRADE_IMPLEMENTATION_UNCHECKED', path: upgrade.path, message: `The new implementation ${upgrade.implementation} could not be checked${reason ? ` (${reason})` : ''}. Confirm its verified source before signing.` });
+      else upgradeFindings.push({ severity: 'critical', code: 'UPGRADE_IMPLEMENTATION_UNVERIFIED', path: upgrade.path, message: code.status === 'no_code' ? `The new implementation ${upgrade.implementation} has no code on this network. The proxy would stop working after this upgrade.` : `The new implementation ${upgrade.implementation} has no matching verified source (${code.status}). Nobody can read what the proxy will run after this upgrade.` });
     }
     // For an executed Safe transaction, corroborate the reported outcome
     // with its onchain Success event and observe the proxy at the execution
@@ -404,6 +435,7 @@ export async function analyze(raw, network = 'eth', options = {}) {
   confirmSafeLibraries(call, targetChecks);
   const actions = summarizeCalls(call);
   const findings = classifyIntent(call);
+  findings.push(...upgradeFindings);
   for (const target of targetChecks) {
     if (target.status === 'mismatch') findings.push({ severity: 'critical', code: 'TARGET_CODE_MISMATCH', path: target.address, message: target.reason });
     // A verified source for different bytecode is a fact the signer must see,
@@ -455,7 +487,7 @@ export async function analyze(raw, network = 'eth', options = {}) {
   const confidence = assessConfidence({ call, checks, targetChecks, simulation, transaction: tx });
   const status = checks.some(c => c.status === 'fail') ? 'BLOCK' : findings.some(f => f.severity === 'critical' || f.code === 'SAFE_HASH_APPROVAL') || effects.some(e => e.severity === 'critical') ? 'REVIEW' : 'INSPECT';
   const executionStatus = tx.isExecuted ? tx.isSuccessful === true ? 'executed_success' : tx.isSuccessful === false ? 'executed_failure' : 'executed_outcome_unknown' : 'execution_not_established';
-  return { network, chainId: chainId(network), hash: tx.safeTxHash ?? calculatedHash, calculatedHash, hashComponents, status, executionStatus, risk, confidence, checks, approvals, targetChecks, targetVerificationAttempted: options.verifyTargets === true, rpc: options.rpcProvenance ? { kind: options.rpcProvenance.kind, label: options.rpcProvenance.label } : { kind: options.rpcUrl ? 'custom' : 'none', label: options.rpcUrl ? 'Custom RPC configured for this request' : 'No RPC used' }, transaction: tx, safeState: safeInfo ? { nonce: safeInfo.nonce, threshold: safeInfo.threshold, owners: safeInfo.owners, source: safeInfo.source ?? 'safe_api', blockTag: safeInfo.blockTag ?? 'current' } : null, call, actions, findings, simulation, effects, warnings, reviewedAt: new Date().toISOString() };
+  return { network, chainId: chainId(network), hash: tx.safeTxHash ?? calculatedHash, calculatedHash, hashComponents, status, executionStatus, risk, confidence, checks, approvals, targetChecks, upgradeChecks, targetVerificationAttempted: options.verifyTargets === true, rpc: options.rpcProvenance ? { kind: options.rpcProvenance.kind, label: options.rpcProvenance.label } : { kind: options.rpcUrl ? 'custom' : 'none', label: options.rpcUrl ? 'Custom RPC configured for this request' : 'No RPC used' }, transaction: tx, safeState: safeInfo ? { nonce: safeInfo.nonce, threshold: safeInfo.threshold, owners: safeInfo.owners, source: safeInfo.source ?? 'safe_api', blockTag: safeInfo.blockTag ?? 'current' } : null, call, actions, findings, simulation, effects, warnings, reviewedAt: new Date().toISOString() };
 }
 
 export async function analyzeHash(hash, network, options = {}) {
