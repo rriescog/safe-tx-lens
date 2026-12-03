@@ -1148,7 +1148,8 @@ test('landing page obeys the strict CSP and offers both designs with retro first
   assert.doesNotMatch((await readFile(pathResolve('web/style.css'), 'utf8')).split('@media print')[0].split('\n').slice(1).join('\n'), /#[0-9a-f]{3,8}\b/i, 'component colours come from skin tokens');
 });
 
-test('report offers guided, complete and raw views and builds its file in the browser', () => {
+test('report offers guided, complete and raw views and builds its file in the browser', async () => {
+  const appSource = await readFile(sourcePath, 'utf8');
   const page = ui();
   const bar = page.evaluate('reportViewBarHtml()');
   // The whole report is the default; the step-by-step walk is one press away.
@@ -1157,6 +1158,9 @@ test('report offers guided, complete and raw views and builds its file in the br
   assert.match(bar, /data-report-action="download">Save report file/);
   assert.match(bar, /data-report-action="print">Print or save as PDF/);
   assert.match(page.evaluate('reportViewBarHtml("raw")'), /data-view="raw" aria-pressed="true"/);
+  // A stored "raw" choice from before is ignored, and choosing it is not stored.
+  assert.match(appSource, /REPORT_VIEWS\.includes\(value\) && value !== 'raw' \? value : 'complete'/);
+  assert.match(appSource, /if \(view !== 'raw'\) localStorage\.setItem\('reportView', view\)/);
   assert.equal(page.evaluate('guidedStepFor("1 · Evidence and hash checks").label'), 'Hash');
   assert.equal(page.evaluate('guidedStepFor("4 · Target bytecode and verified source").label'), 'Contracts');
   assert.match(page.evaluate('guidedStepFor("2 · What this transaction can do").why'), /read it here and not in the signing interface/);

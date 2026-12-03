@@ -760,8 +760,10 @@ function guidedStepFor(title) {
   const known = GUIDED_STEPS.find(([prefix]) => String(title).startsWith(prefix));
   return known ? { label: known[1], why: known[2] } : { label: String(title), why: '' };
 }
+// Raw data is never remembered: a later review that opened on a wall of JSON
+// looked like a broken page.
 function storedReportView() {
-  try { const value = localStorage.getItem('reportView'); return REPORT_VIEWS.includes(value) ? value : 'complete'; } catch { return 'complete'; }
+  try { const value = localStorage.getItem('reportView'); return REPORT_VIEWS.includes(value) && value !== 'raw' ? value : 'complete'; } catch { return 'complete'; }
 }
 function reportViewBarHtml(view = 'complete') {
   const button = (name, label) => `<button type="button" data-view="${name}" aria-pressed="${name === view}">${label}</button>`;
@@ -863,7 +865,7 @@ function setupReportViews(result) {
     position.textContent = `Step ${step + 1} of ${sections.length}`;
     activeGraph?.resize();
   };
-  bar.querySelectorAll('[data-view]').forEach(button => button.addEventListener('click', () => { view = button.dataset.view; try { localStorage.setItem('reportView', view); } catch {} note.textContent = ''; apply(); }));
+  bar.querySelectorAll('[data-view]').forEach(button => button.addEventListener('click', () => { view = button.dataset.view; try { if (view !== 'raw') localStorage.setItem('reportView', view); } catch {} note.textContent = ''; apply(); }));
   steps.querySelectorAll('[data-step]').forEach(button => button.addEventListener('click', () => { step = Number(button.dataset.step); apply(); }));
   // Back and Next sit under the step, so after a press the new step starts
   // above the screen. Bring its heading to the top and move focus there.
