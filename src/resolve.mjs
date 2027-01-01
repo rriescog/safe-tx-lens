@@ -1,3 +1,4 @@
+import { explainFailure } from './provider-usage.mjs';
 import { analyze, analyzeHash, executionStatusWithSource } from './analyze.mjs';
 import { parseInput } from './inputs.mjs';
 import { fetchSafeTransactions, safeGet } from './safe-api.mjs';
@@ -217,13 +218,13 @@ export async function resolve(input, network = 'eth', options = {}) {
                 catch (rpcError) { warnings.push(`Could not cross-check nonce ${report.transaction.nonce} onchain: ${rpcError.message}`); }
               }
               if (executed) warnings.push(`Monitor snapshot is stale: nonce ${report.transaction.nonce} (${report.hash}) has executed onchain. Open executed history to review it.`);
-              else reports.push({ ...report, warnings: [`Safe services unavailable (${error.message}). This explicit monitor fallback cannot verify the Safe hash. Do not sign based on this report alone.`, ...report.warnings] });
+              else reports.push({ ...report, warnings: [`Safe services unavailable (${explainFailure(error.message)}). This explicit monitor fallback cannot verify the Safe hash. Do not sign based on this report alone.`, ...report.warnings] });
             }
             source = 'tenderly_monitor';
             usedSources.add(source);
             sourceAvailable = true;
             truncated ||= monitor.truncated;
-            warnings.push(`Safe services unavailable (${error.message}). Showing the explicitly enabled Tenderly monitor snapshot; it omits fields required to verify Safe transaction hashes.`);
+            warnings.push(`Safe services unavailable (${explainFailure(error.message)}). Showing the explicitly enabled Tenderly monitor snapshot; it omits fields required to verify Safe transaction hashes.`);
             warnings.push(...monitor.warnings);
             continue;
           }
@@ -236,8 +237,8 @@ export async function resolve(input, network = 'eth', options = {}) {
         source = 'recent_rpc';
         usedSources.add(source);
         sourceAvailable = true;
-        warnings.push(`Safe API unavailable (${error.message}). RPC scanned blocks ${recent.fromBlock}–${recent.toBlock}; older history is not included.`);
-      } else warnings.push(`${part} unavailable: ${error.message}`);
+        warnings.push(`Safe API unavailable (${explainFailure(error.message)}). RPC scanned blocks ${recent.fromBlock}–${recent.toBlock}; older history is not included.`);
+      } else warnings.push(`${part} unavailable: ${explainFailure(error.message)}`);
     }
   }
   return { kind: 'queue', scope, source: sourceAvailable ? usedSources.size > 1 ? 'multiple_sources' : source : 'unavailable', availability: sourceAvailable ? 'available' : addressNotSafe ? 'not_safe' : addressAbsent ? 'absent' : 'unavailable', network: parsed.network, safe: parsed.address, safeState: safe ? { nonce: safe.nonce, threshold: safe.threshold, owners: safe.owners } : null, truncated, warnings, reports, reviewedAt: new Date().toISOString() };

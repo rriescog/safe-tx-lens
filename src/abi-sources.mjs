@@ -2,6 +2,7 @@ import { getAddress, isAddress, keccak256 } from 'ethers';
 import { CHAINS, chainId } from './chains.mjs';
 import { localCredentials } from './tenderly-storage.mjs';
 import { readJsonResponse } from './response-boundary.mjs';
+import { limitNotice, limitOwner, noteLimited, providerFetch, providerOf, REVIEW_STANDS } from './provider-usage.mjs';
 
 // The Etherscan V2 chain list was checked on 2026-11-08. Other named chains
 // have their own explorer API. Sourcify is attempted for every named chain.
@@ -67,7 +68,7 @@ async function sendJson(url, { request, method = 'GET', headers = {}, body } = {
   for (let attempt = 0; ; attempt++) {
     let response;
     try {
-      response = await request(url, { method, headers: { Accept: 'application/json', 'User-Agent': USER_AGENT, ...(body ? { 'Content-Type': 'application/json' } : {}), ...headers }, ...(body ? { body: JSON.stringify(body) } : {}), signal: AbortSignal.timeout(8000) });
+      response = await providerFetch(request, url, { method, headers: { Accept: 'application/json', 'User-Agent': USER_AGENT, ...(body ? { 'Content-Type': 'application/json' } : {}), ...headers }, ...(body ? { body: JSON.stringify(body) } : {}), signal: AbortSignal.timeout(8000) });
     } catch (error) {
       throw new SourceApiError(`${host} did not respond (${error.name === 'TimeoutError' ? 'timeout after 8 s' : error.message})`, { transient: true });
     }
@@ -86,7 +87,8 @@ async function jsonGet(url, { request, headers = {} } = {}) {
   if (response.status === 404) return null;
   if (!response.ok) {
     const host = new URL(url).host;
-    throw new SourceApiError(response.status === 429 ? `${host} rate limited this request (HTTP 429)` : `${host} returned HTTP ${response.status}`, { status: response.status, transient: response.status === 429 || response.status >= 500, rateLimited: response.status === 429 });
+    const provider = providerOf(url);
+    throw new SourceApiError(response.status === 429 ? limitNotice(provider === 'other' ? host : provider, ' (HTTP 429)') : `${host} returned HTTP ${response.status}`, { status: response.status, transient: response.status === 429 || response.status >= 500, rateLimited: response.status === 429 });
   }
   return readJsonResponse(response, 4_000_000);
 }
@@ -113,7 +115,13 @@ export async function etherscanLookup(network, address, { request = fetch, apiKe
   if (!ETHERSCAN_CHAINS.includes(network) || !apiKey) return null;
   const params = new URLSearchParams({ chainid: String(chainId(network)), module: 'contract', action: 'getsourcecode', address, apikey: apiKey });
   const raw = await paceEtherscan(() => jsonGet(`https://api.etherscan.io/v2/api?${params}`, { request }));
-  if (raw?.status === '0' && /rate limit|quota|free api access|max calls/i.test(String(raw.result ?? raw.message ?? ''))) throw new SourceApiError(`Etherscan API rate limited this request: ${String(raw.result ?? raw.message).slice(0, 160)}`, { transient: true, rateLimited: true });
+  // A network the key's plan leaves out is not a used-up allowance: waiting
+  // does not help, so it is neither counted nor described as a limit.
+  if (raw?.status === '0' && /free api access/i.test(String(raw.result ?? raw.message ?? ''))) throw new SourceApiError(`Etherscan's free plan does not cover this network. ${REVIEW_STANDS} Its answer: ${String(raw.result ?? raw.message).slice(0, 160)}`);
+  if (raw?.status === '0' && /rate limit|quota|max calls/i.test(String(raw.result ?? raw.message ?? ''))) {
+    noteLimited('etherscan');
+    throw new SourceApiError(`${limitNotice('etherscan')} Its answer: ${String(raw.result ?? raw.message).slice(0, 160)}`, { transient: true, rateLimited: true });
+  }
   if (raw?.status === '0' && raw.message === 'NOTOK') throw new SourceApiError(`Etherscan API error: ${String(raw.result ?? '').slice(0, 160)}`);
   const row = raw?.status === '1' && Array.isArray(raw.result) ? raw.result[0] : null;
   const abi = abiArray(row?.ABI);
@@ -160,7 +168,7 @@ export async function importToSourcify(network, address, { request = fetch, wait
   if (!verificationId) {
     const response = await sendJson(`${SOURCIFY}/v2/verify/etherscan/${chainId(network)}/${address}`, { request, method: 'POST', body: {} });
     const raw = await readJsonResponse(response, 100_000).catch(() => null);
-    if (response.status === 429) return { outcome: 'rate_limited', detail: 'Sourcify could not import from the explorer now: its explorer API allowance is exhausted (HTTP 429). Retry later.' };
+    if (response.status === 429) return { outcome: 'rate_limited', detail: `Sourcify could not fetch the explorer source: Sourcify's own allowance with the block explorer is used up for now (HTTP 429). ${limitOwner('Sourcify')} ${REVIEW_STANDS} Retry later.` };
     if (response.status !== 202 || !raw?.verificationId) return { outcome: 'error', detail: `Sourcify refused the import request (HTTP ${response.status}${raw?.message ? `: ${String(raw.message).slice(0, 200)}` : ''})` };
     verificationId = raw.verificationId;
     importJobs.set(key, { verificationId, at: Date.now(), final: false });

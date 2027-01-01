@@ -9,6 +9,9 @@ import { localCredentials } from './tenderly-storage.mjs';
 import { publicQuota } from './public-quota.mjs';
 import { communityQuota } from './community-quota.mjs';
 import { usageCounter } from './usage-counter.mjs';
+import { dailyUsage } from './daily-usage.mjs';
+import { isSafeLimit, limitOwner, PROVIDER_CHANNEL } from './provider-usage.mjs';
+import { subscribe, unsubscribe } from 'node:diagnostics_channel';
 import { communityMcpHandler } from './community-mcp.mjs';
 import { isIP } from 'node:net';
 import { validateInspectionRequest } from './input-boundary.mjs';
@@ -65,10 +68,11 @@ const LIMIT_TEXT = {
   simulation_monthly_limit: () => ({ scope: 'service_simulation_monthly', text: "The service's monthly simulation capacity is exhausted. Inspect without simulation, or" }),
 };
 
-function denied(res, ticket) {
+function denied(res, ticket, daily) {
   const seconds = ticket.retryAfterSeconds ?? 2;
   const simulationLimit = ticket.reason === 'simulation_client_limit' || ticket.reason === 'simulation_monthly_limit';
   const { scope, text } = (LIMIT_TEXT[ticket.reason] ?? (() => ({ scope: 'unknown', text: 'Usage limit reached.' })))(ticket);
+  daily?.count(`limit.${scope}`);
   const reset = scope === 'service_daily' || scope === 'ip_daily' || scope === 'ip_simulation_daily' ? ' (UTC daily reset)' : scope.endsWith('monthly') ? ' (monthly reset)' : '';
   const error = `${text} ${simulationLimit ? 'try' : 'Try'} again in ${formatWait(seconds)}${reset}.${scope.startsWith('service') ? ' For bulk or urgent reviews, run the open-source tool locally.' : ''}`;
   return reply(res, 429, { error, code: ticket.reason === 'busy' ? 'SERVICE_BUSY' : simulationLimit ? 'SIMULATION_LIMIT' : 'USAGE_LIMIT', limitScope: scope, ...(simulationLimit ? { simulationScope: ticket.reason === 'simulation_client_limit' ? 'daily' : 'monthly' } : {}), retryAfterSeconds: seconds, retryAt: new Date(Date.now() + seconds * 1000).toISOString() }, 'application/json', { 'Retry-After': String(seconds) });
@@ -84,12 +88,12 @@ export function redactPrivateSimulationUrl(result) {
 
 function inspectionFailure(res, error, recordIncident) {
   const message = String(error.message ?? 'Inspection failed').slice(0, 600);
-  const upstreamLimited = /Safe API 429|Safe Client Gateway 429|Safe API rate limit or quota is cooling down|Safe API quota is exhausted|monthly quota exhausted/i.test(message);
+  const upstreamLimited = isSafeLimit(message);
   const onchainFailed = /Onchain execution source unavailable/i.test(message);
   const upstreamFailed = /Safe API 5\d\d|Safe Client Gateway 5\d\d|Safe Client Gateway 403|Safe API 403|Onchain execution source unavailable/i.test(message);
   if (upstreamLimited || upstreamFailed) {
     const incidentId = recordIncident(upstreamLimited ? 'upstream_limit' : 'upstream_unavailable', 503);
-    return reply(res, 503, { error: upstreamLimited ? 'Sorry, the transaction source is at its request limit. Please retry later or choose another input. We recorded this interruption to improve the service.' : onchainFailed ? 'The Safe execution was found onchain, but the RPC could not return its full details. Please retry shortly or choose a reliable RPC locally. We recorded this interruption.' : 'Sorry, the transaction source is unavailable. Please retry later or use a transaction JSON export. We recorded this interruption to improve the service.', code: upstreamLimited ? 'UPSTREAM_LIMITED' : onchainFailed ? 'RPC_UNAVAILABLE' : 'UPSTREAM_UNAVAILABLE', incidentId });
+    return reply(res, 503, { error: upstreamLimited ? `Safe's transaction service is at its request limit. ${limitOwner('Safe')} Please retry later, or import the transaction JSON to review it without that service. We recorded this interruption to improve the service.` : onchainFailed ? 'The Safe execution was found onchain, but the RPC could not return its full details. Please retry shortly or choose a reliable RPC locally. We recorded this interruption.' : 'Sorry, the transaction source is unavailable. Please retry later or use a transaction JSON export. We recorded this interruption to improve the service.', code: upstreamLimited ? 'UPSTREAM_LIMITED' : onchainFailed ? 'RPC_UNAVAILABLE' : 'UPSTREAM_UNAVAILABLE', incidentId });
   }
   if (/Safe API 404|Safe Client Gateway 404|For an offchain proposal without Safe API access/i.test(message)) {
     return reply(res, 422, { error: 'We could not retrieve this transaction from the available Safe sources. Check the network, try a Safe URL, or import its transaction JSON.', code: 'TRANSACTION_UNAVAILABLE' });
@@ -130,6 +134,10 @@ export async function serve({ port = 4173, rpcUrl, publicMode = false, community
   const community = communityMode ? communityQuota({ file: communityQuotaFile, dailyUnits: communityDailyUnits, monthlyUnits: communityMonthlyUnits, clientDailyRequests: communityClientDailyRequests, simulationClientDaily: communitySimulationClientDaily, simulationMonthly: communitySimulationMonthly }) : null;
   // Public running totals live next to the quota file on the data volume.
   const usage = communityMode ? usageCounter({ file: usageFile ?? join(dirname(communityQuotaFile), 'usage-counters.json') }) : null;
+  // Per-day totals, including how often each upstream provider was asked.
+  const daily = communityMode ? dailyUsage({ file: join(dirname(communityQuotaFile), 'usage-daily.json') }) : null;
+  const countProvider = ({ provider, event }) => daily.count(`${provider}.${event}`);
+  if (daily) subscribe(PROVIDER_CHANNEL, countProvider);
   const mcp = communityMode ? communityMcpHandler({ inspectionResolver, redactResult: redactPrivateSimulationUrl }) : null;
   // The report deliberately excludes URL, IP, hash, calldata and credentials.
   // A reference ID lets the operator correlate a user's report with this log.
@@ -165,6 +173,9 @@ export async function serve({ port = 4173, rpcUrl, publicMode = false, community
     if (req.method === 'GET' && req.url === '/favicon.ico') return reply(res, 204, '');
     if (req.method === 'GET' && req.url === '/api/public-config') return reply(res, 200, supportConfig);
     if (req.method === 'GET' && req.url === '/api/usage') return usage?.available ? reply(res, 200, usage.snapshot(), 'application/json', { 'Cache-Control': 'no-store' }) : reply(res, 404, { error: 'Usage totals are not published by this instance', code: 'USAGE_UNAVAILABLE' });
+    if (req.method === 'GET' && req.url === '/api/usage/daily') return daily?.available ? reply(res, 200, daily.snapshot()) : reply(res, 404, { error: 'Daily usage is not published by this instance', code: 'USAGE_UNAVAILABLE' });
+    if (req.method === 'GET' && req.url === '/usage' && daily?.available) return reply(res, 200, await readFile(fileURLToPath(new URL('../web/usage.html', import.meta.url)), 'utf8'), 'text/html');
+    if (req.method === 'GET' && req.url === '/web/usage.js') return reply(res, 200, await readFile(fileURLToPath(new URL('../web/usage.js', import.meta.url)), 'utf8'), 'text/javascript');
     if (req.method === 'GET' && req.url === '/manifest.webmanifest') return reply(res, 200, await readFile(fileURLToPath(new URL('../web/manifest.webmanifest', import.meta.url)), 'utf8'), 'application/manifest+json');
     if (req.method === 'GET' && req.url === '/sw.js') return reply(res, 200, await readFile(fileURLToPath(new URL('../web/sw.js', import.meta.url)), 'utf8'), 'text/javascript', { 'Service-Worker-Allowed': '/' });
     if (req.method === 'GET' && req.url === '/web/offline.css') return reply(res, 200, await readFile(fileURLToPath(new URL('../web/offline.css', import.meta.url)), 'utf8'), 'text/css');
@@ -197,7 +208,7 @@ export async function serve({ port = 4173, rpcUrl, publicMode = false, community
       const clientIp = req.headers['x-client-ip'];
       if (typeof clientIp !== 'string' || !isIP(clientIp)) return reply(res, 403, { error: 'Trusted client identity unavailable' });
       const ticket = community.takeControl(clientIp);
-      if (!ticket.allowed) return denied(res, ticket);
+      if (!ticket.allowed) return denied(res, ticket, daily);
       let token;
       try { token = JSON.parse(await readBody(req, 8192))?.token; } catch { return reply(res, 400, { error: 'Invalid browser check request' }); }
       const verdict = await human.verify(token);
@@ -238,12 +249,14 @@ export async function serve({ port = 4173, rpcUrl, publicMode = false, community
           const verifyTargets = singleTransaction || payload.verifyTargets === true;
           const cost = communityCost(payload.input, payload.network ?? 'auto', payload.scope ?? 'pending', { ...payload, verifyTargets });
           const ticket = community.take(clientIp, cost, { simulation: payload.simulate === true });
-          if (!ticket.allowed) return denied(res, ticket);
+          if (!ticket.allowed) return denied(res, ticket, daily);
+          let outcome = 'failed';
           try {
             const result = await inspectionResolver(payload.input, payload.network ?? 'auto', { simulate: payload.simulate === true, fetchState: payload.simulate === true, verifyTargets, decodeCandidates: payload.decodeCandidates === true, limit: 5, scope: payload.scope ?? 'pending', safeAddress: payload.safeAddress, safeHash: payload.safeHash });
             usage?.count('reviews');
+            outcome = 'web';
             return reply(res, 200, redactPrivateSimulationUrl(result));
-          } finally { community.release(); }
+          } finally { community.release(); daily?.count(outcome); }
         }
         // Simulation is an explicit UI action. The ordinary inspection path stays
         // read-only and does not consume simulation quota or share calldata.
@@ -284,16 +297,17 @@ export async function serve({ port = 4173, rpcUrl, publicMode = false, community
         }
         const toolCall = message.method === 'tools/call';
         const ticket = toolCall ? community.take(clientIp, cost, { simulation }) : community.takeControl(clientIp);
-        if (!ticket.allowed) return denied(res, ticket);
+        if (!ticket.allowed) return denied(res, ticket, daily);
+        let outcome = 'failed';
         try {
           const headers = new Headers({ 'content-type': 'application/json', accept: 'application/json, text/event-stream' });
           if (req.headers['mcp-protocol-version']) headers.set('mcp-protocol-version', req.headers['mcp-protocol-version']);
           const result = await mcp.fetch(new Request(`${publicOrigin}/mcp`, { method: 'POST', headers, body }));
           const responseBody = await result.text();
           // A tool error still answers HTTP 200; count only completed reviews.
-          if (toolCall && result.ok && !/"isError":true|"error":\{/.test(responseBody)) usage?.count('mcpReviews');
+          if (toolCall && result.ok && !/"isError":true|"error":\{/.test(responseBody)) { usage?.count('mcpReviews'); outcome = 'mcp'; }
           return reply(res, result.status, responseBody, result.headers.get('content-type')?.split(';')[0] ?? 'application/json');
-        } finally { if (toolCall) community.release(); }
+        } finally { if (toolCall) { community.release(); daily?.count(outcome); } }
       } catch (error) { return inspectionFailure(res, error, recordIncident); }
     }
     const incidentId = recordIncident('unknown_route', 404);
@@ -309,9 +323,9 @@ export async function serve({ port = 4173, rpcUrl, publicMode = false, community
         : reply(res, 500, { error: 'Sorry, something went wrong. We recorded the issue to improve the service.', code: 'SERVICE_ERROR', incidentId });
     });
   });
-  server.on('close', () => usage?.close());
+  server.on('close', () => { usage?.close(); if (daily) unsubscribe(PROVIDER_CHANNEL, countProvider); daily?.close(); });
   // Lets the CLI write pending totals before the container stops.
-  server.flushUsage = () => usage?.flush();
+  server.flushUsage = () => { usage?.flush(); daily?.flush(); };
   server.requestTimeout = 15000;
   server.headersTimeout = 10000;
   const host = publicFacing ? '0.0.0.0' : '127.0.0.1';

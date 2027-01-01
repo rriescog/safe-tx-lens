@@ -2,6 +2,7 @@ import { McpServer, createMcpHandler } from '@modelcontextprotocol/server';
 import * as z from 'zod/v4';
 import { resolve } from './resolve.mjs';
 import { parseInput } from './inputs.mjs';
+import { explainFailure } from './provider-usage.mjs';
 
 const network = z.union([z.enum(['auto', 'eth', 'gno', 'pol', 'arb1', 'oeth', 'base', 'sep', 'amoy', 'kat', 'xlayer', 'imx', 'bnb', 'avax']), z.string().regex(/^[1-9][0-9]{0,15}$/)]).default('auto');
 const annotations = { readOnlyHint: true, destructiveHint: false };
@@ -18,7 +19,7 @@ export function communityMcpHandler({ inspectionResolver = resolve, redactResult
         const result = redactResult(await run(args));
         return { content: [{ type: 'text', text: JSON.stringify(result) }], structuredContent: result };
       } catch (error) {
-        return { isError: true, content: [{ type: 'text', text: error.message }] };
+        return { isError: true, content: [{ type: 'text', text: explainFailure(error.message) }] };
       }
     });
     register('inspect', 'Inspect a Safe hash, execution hash, URL, or address on supported networks. Set simulate=true only for a single transaction when Tenderly is configured.', { input: z.string().min(1).max(262144), network, simulate: z.boolean().default(false) }, ({ input, network, simulate }) => inspectionResolver(input, network, { limit: 5, verifyTargets: parseInput(input, network).kind !== 'safe', decodeCandidates: true, fetchState: simulate, simulate }));

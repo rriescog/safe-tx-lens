@@ -1,3 +1,4 @@
+import { providerFetch } from './provider-usage.mjs';
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { readJsonResponse } from './response-boundary.mjs';
@@ -42,7 +43,7 @@ export async function fetchMonitorStorage() {
   const config = await monitorConfig();
   if (!config) return null;
   const url = `https://api.tenderly.co/api/v1/account/${config.account}/project/${config.project}/storage/all`;
-  const response = await fetch(url, { headers: { Accept: 'application/json', 'X-Access-Key': config.key }, signal: AbortSignal.timeout(15000) });
+  const response = await providerFetch(fetch, url, { headers: { Accept: 'application/json', 'X-Access-Key': config.key }, signal: AbortSignal.timeout(15000) });
   if (!response.ok) throw new Error(`Tenderly monitor storage ${response.status}`);
   const entries = await readJsonResponse(response, 16_000_000);
   if (!Array.isArray(entries)) throw new Error('Unexpected Tenderly monitor storage response');

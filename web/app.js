@@ -69,8 +69,8 @@ if (typeof window !== 'undefined') {
 // Wallet addresses come only from validated server configuration. Build the
 // DOM with text nodes so addresses and labels cannot become HTML instructions.
 let donationWalletsAvailable = false;
-// Public running totals. The server keeps three whole numbers and nothing
-// about who produced them; instances that do not publish them answer 404.
+// Public running totals: three whole numbers and nothing about who
+// produced them; instances that do not publish them answer 404.
 fetch('/api/usage').then(response => response.ok ? response.json() : null).then(usage => {
   if (!usage || !Number.isSafeInteger(usage.reviews) || !Number.isSafeInteger(usage.pageLoads)) return;
   const number = new Intl.NumberFormat('en');
@@ -82,7 +82,7 @@ fetch('/api/usage').then(response => response.ok ? response.json() : null).then(
   document.getElementById('usage-reviews').textContent = number.format(usage.reviews);
   document.getElementById('usage-mcp').textContent = number.format(usage.mcpReviews ?? 0);
   document.getElementById('usage-loads').textContent = number.format(usage.pageLoads);
-  document.getElementById('usage-since').textContent = `Counting since ${since}. Each is a plain total: the service records no time, address, IP or input per event, so these numbers cannot be traced back to anyone.`;
+  document.getElementById('usage-since').textContent = `Counting since ${since}. Each is a plain total: the service records no time of day, address, IP or input per event, so these numbers cannot be traced back to anyone.`;
   document.getElementById('usage-figures').hidden = false;
 }).catch(() => {});
 fetch('/api/public-config').then(response => response.ok ? response.json() : null).then(config => {
@@ -476,7 +476,7 @@ function verificationHtml(r) {
 }
 const EVIDENCE_OUTCOME = Object.freeze({
   match: ['pass', 'Matches RPC bytecode'], different_bytecode: ['fail', 'Verified, but different bytecode'], abi_only: ['partial', 'Source and ABI only'],
-  not_verified: ['unverified', 'Not verified'], not_configured: ['unverified', 'Not configured'], rate_limited: ['warning', 'Rate limited'], error: ['warning', 'Unavailable'],
+  not_verified: ['unverified', 'Not verified'], not_configured: ['unverified', 'Not configured'], rate_limited: ['warning', 'Provider at its limit'], error: ['warning', 'Unavailable'],
   rejected: ['warning', 'Import rejected'], failed: ['warning', 'Import failed'], pending: ['partial', 'Import in progress'],
 });
 function evidenceHtml(evidence) {
@@ -495,7 +495,8 @@ function evidenceHeadline(check) {
   if (pick('abi_only').length) parts.push(`${pick('abi_only').join(', ')} has source and ABI but no bytecode to compare`);
   if (pick('rejected').length || pick('failed').length) parts.push('Sourcify import of the explorer source did not verify it');
   if (pick('pending').length) parts.push('Sourcify import still running');
-  if (pick('rate_limited').length || pick('error').length) parts.push(`${[...pick('rate_limited'), ...pick('error')].join(', ')} unavailable`);
+  if (pick('rate_limited').length) parts.push(`${pick('rate_limited').join(', ')} at its request limit, so not checked there`);
+  if (pick('error').length) parts.push(`${pick('error').join(', ')} unavailable`);
   return parts.join('; ');
 }
 // The network a transaction belongs to decides which Safe, which contracts and
@@ -980,7 +981,7 @@ const FAILURE_TITLES = {
   ip_daily: 'Your daily request limit is used up', ip_minute: 'Too many requests in a short time', service_daily: 'Daily service capacity reached',
   service_monthly: 'Monthly service capacity reached', busy: 'The service is busy', EDGE_RATE_LIMITED: 'Rate limited before reaching the service',
   EDGE_BLOCKED: 'Blocked before reaching the service', ORIGIN_UNAVAILABLE: 'The service is not responding', NETWORK_UNREACHABLE: 'Could not reach safetxlens.org',
-  UPSTREAM_LIMITED: 'The transaction source is at its request limit', SERVICE_BUSY: 'The service is busy',
+  UPSTREAM_LIMITED: 'Safe is at its request limit', SERVICE_BUSY: 'The service is busy',
 };
 // Browser check (Cloudflare Turnstile). Present only when the server enabled
 // it. One check yields a pass kept in memory for this tab; nothing is stored.

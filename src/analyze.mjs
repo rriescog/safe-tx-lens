@@ -1,3 +1,4 @@
+import { explainFailure, limitNotice, providerFetch } from './provider-usage.mjs';
 import { Interface, JsonRpcProvider, TypedDataEncoder, getAddress, id, isAddress } from 'ethers';
 import { chainId } from './chains.mjs';
 import { decodeCall, enrichCandidateCalls, enrichVerifiedCalls, summarizeCalls } from './decode.mjs';
@@ -272,11 +273,12 @@ async function simulate(tx, network, safeInfo, options) {
   // transaction sender; approved-hash signatures can depend on that context.
   const executor = conditionalOwner ?? tx.executor ?? tx.confirmations.find(c => c.signatureType === 'APPROVED_HASH' && c.owner)?.owner ?? safeInfo.owners?.[0] ?? tx.safe;
   const stateObjects = conditional ? { [tx.safe]: { storage: { [`0x${'0'.repeat(63)}4`]: `0x${'0'.repeat(63)}1` } } } : undefined;
-  const response = await fetch(endpoint, {
+  const response = await providerFetch(fetch, endpoint, {
     method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Access-Key': key },
     body: JSON.stringify({ network_id: String(chainId(network)), from: executor, to: tx.safe, input, gas: 8000000, gas_price: '0', save: true, save_if_fails: true, simulation_type: 'full', ...(stateObjects ? { state_objects: stateObjects } : {}), ...(blockNumber !== undefined ? { block_number: blockNumber } : {}) }),
     signal: AbortSignal.timeout(30000),
   });
+  if (response.status === 429) return { unavailable: limitNotice('tenderly', ' (HTTP 429)') };
   if (!response.ok) return { unavailable: `Tenderly API returned ${response.status}` };
   // A large batch returns tens of megabytes, almost all of it contract source
   // and the per-call trace. Neither is read below, so both are dropped while
@@ -467,8 +469,8 @@ export async function analyze(raw, network = 'eth', options = {}) {
     catch (error) {
       if (options.rpcUrl) {
         try { safeInfo = await rpcSafeState(tx, options.rpcUrl, network); }
-        catch (rpcError) { warnings.push(`Safe state unavailable: API ${error.message}; RPC ${rpcError.message}`); }
-      } else warnings.push(`Safe state unavailable: ${error.message}`);
+        catch (rpcError) { warnings.push(`Safe state unavailable: API ${explainFailure(error.message).replace(/\.$/, '')}; RPC ${rpcError.message}`); }
+      } else warnings.push(`Safe state unavailable: ${explainFailure(error.message)}`);
     }
   }
   if (safeInfo && !tx.isExecuted && BigInt(tx.nonce) < BigInt(safeInfo.nonce)) findings.push({ severity: 'warning', code: 'STALE_NONCE', path: '1', message: 'Safe nonce has already passed this proposal.' });
