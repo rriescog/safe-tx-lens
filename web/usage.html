@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Daily usage · Safe Tx Lens</title>
+  <meta name="robots" content="noindex">
+  <meta name="theme-color" content="#100C24">
+  <link rel="icon" type="image/png" sizes="192x192" href="/web/icons/icon-192.png">
+  <link rel="stylesheet" href="/web/style.css">
+  <link rel="stylesheet" href="/web/skins/retro.css" id="skin-retro" media="not all">
+  <link rel="stylesheet" href="/web/skins/modern.css" id="skin-modern">
+  <script src="/web/skin.js"></script>
+  <script src="/web/usage.js" defer></script>
+</head>
+<body>
+  <main class="lp usage-page">
+    <div class="lp-wrap">
+      <p><a href="/">← Safe Tx Lens</a></p>
+      <h1>Daily usage</h1>
+      <p class="lp-sub">How many reviews ran each day, how often each data provider was asked, and which limits were reached. These are plain totals: nothing here records who asked or what they reviewed.</p>
+      <p id="usage-state" role="status">Loading the daily totals…</p>
+      <div class="usage-table" id="usage-table" role="region" aria-label="Daily totals" tabindex="0" hidden>
+        <table>
+          <thead>
+            <tr><th rowspan="2" scope="col">Day</th><th colspan="3" scope="colgroup">Reviews</th><th colspan="5" scope="colgroup">Requests to each provider</th><th rowspan="2" scope="col">Our limits reached</th></tr>
+            <tr><th scope="col">Web</th><th scope="col">MCP</th><th scope="col">Failed</th><th scope="col">Safe</th><th scope="col">Etherscan</th><th scope="col">Sourcify</th><th scope="col">Tenderly</th><th scope="col">Other</th></tr>
+          </thead>
+          <tbody id="usage-days"></tbody>
+        </table>
+      </div>
+      <p class="usage-legend"><strong>Failed</strong> reviews started but returned no report, for example because the transaction was not found. <strong>Limited</strong> means the provider refused the request because its own limit was reached. <strong>Our limits</strong> are the ones Safe Tx Lens applies to keep the service free for everyone.</p>
+    </div>
+  </main>
+</body>
+</html>

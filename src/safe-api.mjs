@@ -3,6 +3,7 @@ import { localCredentials } from './tenderly-storage.mjs';
 import { getAddress } from 'ethers';
 import { createHash } from 'node:crypto';
 import { readJsonResponse } from './response-boundary.mjs';
+import { providerFetch } from './provider-usage.mjs';
 
 const GATEWAY = 'https://safe-client.safe.global';
 const unsignedInteger = value => Number.isSafeInteger(value) && value >= 0 || typeof value === 'string' && /^\d+$/.test(value);
@@ -11,7 +12,7 @@ async function gatewayGet(network, path) {
   // Reject dot segments and encoded separators before URL normalization can
   // turn a transaction lookup into a request for another API resource.
   if (!/^\/[a-zA-Z0-9/_?=&.-]+$/.test(path) || path.includes('..')) throw new Error('Invalid Safe Gateway path');
-  const response = await fetch(`${GATEWAY}/v1/chains/${chainId(network)}${path}`, { headers: { Accept: 'application/json' }, signal: AbortSignal.timeout(15000) });
+  const response = await providerFetch(fetch, `${GATEWAY}/v1/chains/${chainId(network)}${path}`, { headers: { Accept: 'application/json' }, signal: AbortSignal.timeout(15000) });
   if (!response.ok) throw new Error(`Safe Client Gateway ${response.status}`);
   return readJsonResponse(response, 16_000_000);
 }
@@ -55,7 +56,7 @@ export async function safeGet(network, path, apiKey) {
   if (keyId && Date.now() < (authenticatedCooldown.get(keyId) ?? 0)) throw new Error('Safe API rate limit or quota is cooling down; retry after the limit resets');
   const headers = { Accept: 'application/json' };
   if (apiKey) headers.Authorization = `Bearer ${apiKey}`;
-  const response = await fetch(`https://api.safe.global/tx-service/${safeServiceAlias(network)}/api/v1${path}`, { headers, signal: AbortSignal.timeout(15000) });
+  const response = await providerFetch(fetch, `https://api.safe.global/tx-service/${safeServiceAlias(network)}/api/v1${path}`, { headers, signal: AbortSignal.timeout(15000) });
   if (!response.ok) {
     if (response.status === 429) {
       const remaining = response.headers.get('x-ratelimit-remaining');

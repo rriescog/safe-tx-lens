@@ -1,3 +1,4 @@
+import { providerFetch } from './provider-usage.mjs';
 import { Interface, getAddress, id } from 'ethers';
 import { safeLibrary } from './safe-libraries.mjs';
 import { readJsonResponse } from './response-boundary.mjs';
@@ -190,7 +191,7 @@ export async function lookupSelectorCandidates(selector, { request = fetch } = {
   if (cached && cached.expires > Date.now()) return cached.result;
   let result = { names: [], source: null };
   try {
-    const response = await request(`https://api.4byte.sourcify.dev/signature-database/v1/lookup?function=${key}`, { signal: AbortSignal.timeout(4000) });
+    const response = await providerFetch(request, `https://api.4byte.sourcify.dev/signature-database/v1/lookup?function=${key}`, { signal: AbortSignal.timeout(4000) });
     if (!response.ok) throw new Error(`Sourcify signature database ${response.status}`);
     const body = await readJsonResponse(response, 65536);
     const names = Array.isArray(body?.result?.function?.[key]) ? body.result.function[key].filter(item => !item.filtered && typeof item.name === 'string').slice(0, 12).map(item => item.name) : [];
@@ -198,7 +199,7 @@ export async function lookupSelectorCandidates(selector, { request = fetch } = {
   } catch { /* An unavailable signature database must not block inspection. */ }
   if (!result.names.length) {
     try {
-      const response = await request(`https://www.4byte.directory/api/v1/signatures/?hex_signature=${key}&page_size=12`, { signal: AbortSignal.timeout(4000), headers: { Accept: 'application/json', 'User-Agent': 'SafeTxLens/0.2' } });
+      const response = await providerFetch(request, `https://www.4byte.directory/api/v1/signatures/?hex_signature=${key}&page_size=12`, { signal: AbortSignal.timeout(4000), headers: { Accept: 'application/json', 'User-Agent': 'SafeTxLens/0.2' } });
       if (!response.ok) throw new Error(`4byte.directory ${response.status}`);
       const body = await readJsonResponse(response, 65536);
       // Never choose a single candidate from an incomplete, paginated result.

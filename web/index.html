@@ -168,7 +168,7 @@ npm ci &amp;&amp; npm start
     <div class="lp-ledger lp-ledger3">
       <div><h3>Never stored</h3><ul><li>The hashes, addresses, links or JSON you inspect</li><li>Reports, which are built for your browser only</li><li>Cookies, accounts or per-request logs</li></ul></div>
       <div><h3>Held in memory until the UTC day ends</h3><ul><li>A salted hash of your IP address, used only to apply the daily request limit</li><li>It is never written to disk and is gone when the service restarts</li></ul></div>
-      <div><h3>Written to disk</h3><ul><li>Total usage counters for the day and the month, used to enforce the limits</li><li>Three running totals shown below: reviews, reviews through MCP and page loads</li><li>Nothing that identifies a visitor or what they reviewed</li></ul></div>
+      <div><h3>Written to disk</h3><ul><li>Total usage counters for the day and the month, used to enforce the limits</li><li>Three running totals shown below: reviews, reviews through MCP and page loads</li><li>Daily totals kept for 90 days: reviews, requests to each data provider and limits reached</li><li>Nothing that identifies a visitor or what they reviewed</li></ul></div>
     </div>
     <div class="usage-figures" id="usage-figures" hidden>
       <h3>Counted so far</h3>
@@ -178,6 +178,7 @@ npm ci &amp;&amp; npm start
         <div><dt>Page loads</dt><dd id="usage-loads"></dd></div>
       </dl>
       <p id="usage-since"></p>
+      <p><a href="/usage">See the totals for each day</a></p>
     </div>
     <p class="lp-verify">Error reports contain a random reference, a time, a category and a status code; no input, address or IP. You can read all of it in <a href="https://github.com/rriescog/safe-tx-lens" target="_blank" rel="noopener noreferrer">the source code</a>, or run your own copy.</p>
   </div>
